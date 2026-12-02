@@ -1,0 +1,15 @@
+[parallel seq 0] identique=True
+  ref : ' Paris. Paris is the largest city in France and the capital of the French department of department FRANCE. Paris is known for its iconic landmarks such as the Eiffel Tower, the Louvre Museum'
+  test: ' Paris. Paris is the largest city in France and the capital of the French department of department FRANCE. Paris is known for its iconic landmarks such as the Eiffel Tower, the Louvre Museum'
+[parallel seq 1] identique=True
+  ref : ' red, orange, yellow, green, blue, indigo, and violet.\n\nThe colors of the rainbow are not just a series of colors, but a series of colors that are separated by a'
+  test: ' red, orange, yellow, green, blue, indigo, and violet.\n\nThe colors of the rainbow are not just a series of colors, but a series of colors that are separated by a'
+[prefix-1] identique=True
+  ref : ' a wise old man named Thorne. Thorne was a master of the ancient arts, and he had spent his life studying the mysteries of the universe. He'
+  test: ' a wise old man named Thorne. Thorne was a master of the ancient arts, and he had spent his life studying the mysteries of the universe. He'
+[prefix-2 (reuse+seq_rm)] identique=True
+  ref : ' had spent his life at sea. He was a kind and gentle soul, always happy and content.\n\nOne day, a young traveler named Marco arrived in'
+  test: ' had spent his life at sea. He was a kind and gentle soul, always happy and content.\n\nOne day, a young traveler named Marco arrived in'
+[context shift, n_predict=400] identique=False ref_len=1818 test_len=1730
+  test timings: {"cache_n": 14, "prompt_n": 1, "prompt_ms": 3.664, "prompt_per_token_ms": 3.664, "prompt_per_second": 272.92576419213975, "predicted_n": 400, "predicted_ms": 7090.5, "predicted_per_token_ms": 17.770676691729324, "predicted_per_second": 56.27247725830336}
+RESULTAT: ECART

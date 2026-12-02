@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshGPU — GPU virtuel mesh-llm</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo+Black&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">▣</span><div><h1>MeshGPU</h1><p>GPU virtuel <b>MeshLLM0</b> adossé à mesh-llm</p></div></div>
+  <div class="pills">
+    <span class="pill" id="pill-docker" data-testid="status-docker">Docker …</span>
+    <span class="pill" id="pill-engine" data-testid="status-engine">Moteur …</span>
+    <span class="pill" id="pill-mesh" data-testid="status-mesh">Maillage …</span>
+  </div>
+  <div class="top-actions">
+    <button class="ghost" id="btn-install" data-testid="install-button" title="Copier MeshGPU dans le profil et créer les raccourcis">Installer</button>
+    <button class="danger" id="btn-quit" data-testid="quit-button">Quitter</button>
+  </div>
+</header>
+
+<nav class="tabs" data-testid="main-tabs">
+  <button class="tab active" data-tab="prereq" data-testid="tab-prereq">1 · Prérequis</button>
+  <button class="tab" data-tab="config" data-testid="tab-config">2 · Modèle &amp; répartition</button>
+  <button class="tab" data-tab="engine" data-testid="tab-engine">3 · Moteur</button>
+  <button class="tab" data-tab="mesh" data-testid="tab-mesh">4 · Maillage</button>
+  <button class="tab" data-tab="lmstudio" data-testid="tab-lmstudio">5 · LM Studio</button>
+  <button class="tab" data-tab="logs" data-testid="tab-logs">6 · Journal</button>
+</nav>
+
+<main>
+<section class="panel active" id="tab-prereq">
+  <div class="head"><h2>Prérequis du PC</h2><button id="btn-recheck" data-testid="recheck-button">Vérifier à nouveau</button></div>
+  <p class="hint">MeshGPU vérifie WSL2, Docker Desktop et l'accès à votre carte NVIDIA depuis un conteneur. Chaque manque propose une correction automatique.</p>
+  <ul class="checks" id="checks" data-testid="prereq-list"></ul>
+</section>
+
+<section class="panel" id="tab-config">
+  <div class="head"><h2>Modèle et répartition des couches</h2></div>
+  <div class="grid2">
+    <label class="wide"><span>Modèle GGUF</span>
+      <div class="row"><input id="f-model" data-testid="model-path-input" placeholder="C:\Modeles\mon-modele.gguf"><button id="btn-pick" data-testid="pick-model-button">Parcourir…</button></div>
+    </label>
+    <fieldset class="wide"><legend>Périphériques du moteur (<code>-dev</code>)</legend>
+      <label class="chk"><input type="checkbox" id="d-cuda" data-testid="device-cuda0-checkbox"> CUDA0 — carte NVIDIA locale</label>
+      <label class="chk"><input type="checkbox" id="d-mesh" data-testid="device-meshllm0-checkbox"> MeshLLM0 — GPU virtuel mesh-llm</label>
+      <span class="mono small" id="dev-preview" data-testid="device-preview"></span>
+    </fieldset>
+    <label><span>Couches déportées (<code>-ngl</code>)</span><input id="f-ngl" type="number" min="0" data-testid="ngl-input"></label>
+    <label><span>Répartition (<code>-ts</code>, ex. 3,1)</span><input id="f-ts" data-testid="tensor-split-input" placeholder="auto"></label>
+    <label><span>Contexte (tokens)</span><input id="f-ctx" type="number" min="256" data-testid="ctx-input"></label>
+    <label><span>VRAM annoncée par MeshLLM0 (Go)</span><input id="f-vram" type="number" step="0.5" min="0" data-testid="mesh-vram-input"></label>
+    <label><span>Exécution des couches MeshLLM0</span><select id="f-mode" data-testid="mode-select">
+        <option value="local">Phase A — calcul local (validation)</option>
+        <option value="remote">Phase B — étage sur le nœud (tunnel chiffré)</option>
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" id="f-gpu" data-testid="use-gpu-checkbox"> Donner la carte NVIDIA au conteneur (<code>--gpus all</code>)</label>
+    <div class="remote wide" id="remote-box">
+      <label><span>Nœud (hôte:port)</span><input id="f-node" data-testid="node-addr-input" placeholder="noeud.exemple:7443"></label>
+      <label><span>Empreinte du certificat du nœud</span><input id="f-pin" class="mono" data-testid="node-pin-input"></label>
+      <label><span>Secret partagé</span><input id="f-token" type="password" data-testid="node-token-input"></label>
+    </div>
+    <label class="wide"><span>Jeton d'invitation du maillage privé mesh-llm (facultatif)</span><input id="f-join" type="password" data-testid="mesh-join-input"></label>
+    <details class="wide"><summary>Avancé</summary>
+      <label><span>Image Docker</span><input id="f-image" class="mono" data-testid="image-input"></label>
+      <label><span>Arguments supplémentaires llama-server</span><input id="f-extra" class="mono" data-testid="extra-args-input"></label>
+      <div class="grid3">
+        <label><span>Port API OpenAI</span><input id="f-api" type="number" data-testid="api-port-input"></label>
+        <label><span>Port Ollama</span><input id="f-oll" type="number" data-testid="ollama-port-input"></label>
+        <label><span>Port console mesh-llm</span><input id="f-console" type="number" data-testid="console-port-input"></label>
+      </div>
+    </details>
+  </div>
+  <div class="actions">
+    <button id="btn-save" data-testid="save-config-button">Enregistrer</button>
+    <button id="btn-devices" class="ghost" data-testid="detect-devices-button">Détecter les GPU</button>
+    <button id="btn-start" class="go" data-testid="start-engine-button">Démarrer le moteur</button>
+    <button id="btn-stop" class="danger" data-testid="stop-engine-button">Arrêter</button>
+  </div>
+  <pre class="out" id="devices-out" data-testid="devices-output"></pre>
+</section>
+
+<section class="panel" id="tab-engine">
+  <div class="head"><h2>Moteur llama.cpp b12600</h2><span class="mono small" id="api-url" data-testid="api-url"></span></div>
+  <div class="stats">
+    <div class="stat"><span>État</span><b id="s-state" data-testid="engine-state">—</b></div>
+    <div class="stat accent"><span>Couches sur MeshLLM0</span><b id="s-layers" data-testid="mesh-layers">—</b></div>
+    <div class="stat"><span>Couches déportées</span><b id="s-offload" data-testid="offloaded-layers">—</b></div>
+    <div class="stat"><span>Tokens/s (génération)</span><b id="s-toks" data-testid="tokens-per-second">—</b></div>
+    <div class="stat"><span>Latence dernier test</span><b id="s-lat" data-testid="test-latency">—</b></div>
+    <div class="stat"><span>Exécution MeshLLM0</span><b id="s-mode" data-testid="mesh-exec-mode">—</b></div>
+  </div>
+  <div class="mono small" id="s-buffers" data-testid="device-buffers"></div>
+  <div class="row test">
+    <input id="t-prompt" data-testid="test-prompt-input" placeholder="Présente-toi en deux phrases.">
+    <button id="btn-test" data-testid="run-test-button">Tester</button>
+  </div>
+  <pre class="out" id="t-out" data-testid="test-output"></pre>
+  <h3>Activité du backend MeshLLM0</h3>
+  <pre class="out tall" id="mesh-lines" data-testid="meshllm-log"></pre>
+</section>
+
+<section class="panel" id="tab-mesh">
+  <div class="head"><h2>Maillage mesh-llm</h2><button id="btn-mesh" data-testid="refresh-mesh-button">Actualiser</button></div>
+  <p class="hint">Lecture de la console mesh-llm (<code>/api/status</code>) : pairs, GPU, RTT. Le conteneur rejoint votre maillage privé comme client si un jeton d'invitation est fourni.</p>
+  <div id="mesh-summary" class="stats" data-testid="mesh-summary"></div>
+  <pre class="out tall" id="mesh-raw" data-testid="mesh-raw"></pre>
+</section>
+
+<section class="panel" id="tab-lmstudio">
+  <div class="head"><h2>LM Studio</h2></div>
+  <h3>Voie A — plugin « OpenAI-compatible endpoint » (recommandée)</h3>
+  <ol class="steps">
+    <li>Dans LM Studio, ouvrez <b>Discover › Plugins</b> et installez le plugin d'endpoint compatible OpenAI.</li>
+    <li>Adresse de base : <code id="lm-url" data-testid="lmstudio-base-url"></code> <button class="ghost small" id="btn-copy-url" data-testid="copy-base-url-button">Copier</button></li>
+    <li>Clé d'API : n'importe quelle valeur (ex. <code>meshgpu</code>) — l'API n'écoute que sur 127.0.0.1.</li>
+    <li>Modèle : celui affiché par <code>/v1/models</code> (le nom du fichier GGUF).</li>
+  </ol>
+  <p class="hint">API compatible Ollama également disponible : <code id="oll-url" data-testid="ollama-url"></code></p>
+  <h3>Voie B — injection native de MeshLLM0 dans le moteur LM Studio (expérimental)</h3>
+  <div class="actions">
+    <button id="btn-diag" data-testid="lmstudio-diag-button">Diagnostiquer le runtime</button>
+    <button id="btn-native-on" class="ghost" data-testid="native-enable-button">Activer l'injection</button>
+    <button id="btn-native-off" class="ghost" data-testid="native-disable-button">Désactiver</button>
+  </div>
+  <ul class="findings" id="lm-findings" data-testid="lmstudio-findings"></ul>
+</section>
+
+<section class="panel" id="tab-logs">
+  <div class="head"><h2>Journal</h2></div>
+  <h3>Application</h3>
+  <pre class="out" id="journal" data-testid="app-journal"></pre>
+  <h3>Conteneur (llama-server, MeshLLM0, tunnel, mesh-llm)</h3>
+  <pre class="out tall" id="clogs" data-testid="container-logs"></pre>
+</section>
+</main>
+<div id="toast" data-testid="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

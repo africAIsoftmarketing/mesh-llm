@@ -1,0 +1,9 @@
+{"created_at":"2026-12-02T18:33:15.149584134Z","done":false,"message":{"content":"Hello","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.153601664Z","done":false,"message":{"content":"!","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.157219865Z","done":false,"message":{"content":" How","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.160634775Z","done":false,"message":{"content":" can","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.164237765Z","done":false,"message":{"content":" I","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.167803645Z","done":false,"message":{"content":" help","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.171421425Z","done":false,"message":{"content":" you","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.174975595Z","done":false,"message":{"content":" today","role":"assistant"},"model":"x"}
+{"created_at":"2026-12-02T18:33:15.175041555Z","done":true,"message":{"content":"","role":"assistant"},"model":"x"}

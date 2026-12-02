@@ -1,0 +1,10 @@
+2026/12/02 18:24:02 [tunnel] connect session fermée : 39.96 MiB envoyés, 9.00 MiB reçus, 1.328s
+2026/12/02 18:24:04 [tunnel] connect session fermée : 39.96 MiB envoyés, 9.00 MiB reçus, 2.435s
+2026/12/02 18:24:24 [tunnel] connect session fermée : 39.96 MiB envoyés, 9.00 MiB reçus, 769ms
+2026/12/02 18:24:25 [tunnel] connect session fermée : 11.27 MiB envoyés, 9.00 MiB reçus, 744ms
+2026/12/02 18:24:56 [tunnel] connect session fermée : 39.96 MiB envoyés, 9.00 MiB reçus, 829ms
+2026/12/02 18:24:58 [tunnel] connect session fermée : 1.18 MiB envoyés, 9.00 MiB reçus, 829ms
+2026/12/02 18:27:09 [tunnel] connect session fermée : 11.82 MiB envoyés, 252.96 MiB reçus, 1m53.907s
+2026/12/02 18:29:58 [tunnel] connect session fermée : 1.18 MiB envoyés, 9.00 MiB reçus, 945ms
+2026/12/02 18:37:18 [tunnel] connect session fermée : 1.18 MiB envoyés, 9.00 MiB reçus, 760ms
+2026/12/02 18:37:31 [tunnel] connect session fermée : 11.91 MiB envoyés, 9.00 MiB reçus, 1.288s

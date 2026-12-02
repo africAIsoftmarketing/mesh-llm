@@ -1,0 +1,58 @@
+
+mesh-llm reports anonymous usage data (version, platform, which commands run,
+how many nodes and models are in play) so we can see what to improve. It never
+includes prompts, completions, model contents, file paths, IP addresses, or
+anything about your mesh peers.
+
+  Turn it off:  mesh-llm analytics disable
+  What we send: https://meshllm.cloud/docs/pages/analytics/
+
+This notice is shown once.
+
+native_runtime: native_runtime runtime_resolution_started
+native_runtime: native_runtime runtime_initialized
+native_runtime: native_runtime runtime_resolution_completed outcome=success
+node_availability: node_availability node_starting
+Configuration UI is read-only: no owner identity found. To enable saving config from the UI: mesh-llm auth init --no-passphrase mesh-llm serve --owner-required
+/root/work/noble/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1: unrecognized option '--log-format'
+Try '/root/work/noble/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --help' for more information.
+[2m2026-12-02T18:27:27.368898Z[0m [31mERROR[0m [2mmesh_llm_host_runtime::plugin[0m[2m:[0m Plugin failed to load [3mplugin[0m[2m=[0mblobstore [3merror[0m[2m=[0mTimed out waiting for plugin 'blobstore'
+📡 Invite created for mesh 4902c1725439f391d9d8cb4a95d5608e: <jeton-invitation-masqué>
+⏳ Waiting for peers...
+api ready at http://127.0.0.1:9337
+web console ready at http://127.0.0.1:3131
+📋 startup plan ready: 1 process(es), 2 endpoint(s), 1 model(s)
+model_preparation: model_preparation model_queued model_id=pending-resolution/95d55f74-18eb-4a1e-a376-c776652cf950/local-gguf/sha256-5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83
+model_preparation: model_preparation model_resolution_started model_id=pending-resolution/95d55f74-18eb-4a1e-a376-c776652cf950/local-gguf/sha256-5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83
+model_loading: model_loading model_load_requested model_id=pending-resolution/95d55f74-18eb-4a1e-a376-c776652cf950/local-gguf/sha256-5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83
+model_loading: model_loading model_load_started model_id=pending-resolution/95d55f74-18eb-4a1e-a376-c776652cf950/local-gguf/sha256-5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83
+loading model local-gguf/sha256-5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83
+sequence=1 status=Ok emitter=OpenThread: Native runtime started opening model
+sequence=2 status=Ok emitter=WorkerThread: Opening native model 21%
+sequence=3 status=Ok emitter=WorkerThread: Opening native model 21%
+sequence=4 status=Ok emitter=WorkerThread: Opening native model 21%
+sequence=5 status=Ok emitter=WorkerThread: Opening native model 21%
+sequence=6 status=Ok emitter=WorkerThread: Opening native model 22%
+sequence=7 status=Ok emitter=WorkerThread: Opening native model 23%
+sequence=8 status=Ok emitter=WorkerThread: Opening native model 23%
+sequence=9 status=Ok emitter=WorkerThread: Opening native model 23%
+sequence=10 status=Ok emitter=WorkerThread: Opening native model 24%
+sequence=11 status=Ok emitter=WorkerThread: Opening native model 24%
+sequence=12 status=Ok emitter=WorkerThread: Opening native model 24%
+sequence=13 status=Ok emitter=WorkerThread: Opening native model 25%
+sequence=14 status=Ok emitter=WorkerThread: Opening native model 25%
+sequence=15 status=Ok emitter=WorkerThread: Opening native model 26%
+sequence=16 status=Ok emitter=WorkerThread: Opening native model 26%
+sequence=17 status=Ok emitter=WorkerThread: Opening native model 26%
+sequence=18 status=Ok emitter=WorkerThread: Opening native model 26%
+sequence=19 status=Ok emitter=WorkerThread: Opening native model 27%
+sequence=20 status=Ok emitter=WorkerThread: Opening native model 27%
+sequence=21 status=Ok emitter=WorkerThread: Opening native model 28%
+sequence=22 status=Ok emitter=WorkerThread: Opening native model 28%
+sequence=23 status=Ok emitter=WorkerThread: Opening native model 29%
+sequence=24 status=Ok emitter=WorkerThread: Opening native model 29%
+sequence=25 status=Ok emitter=WorkerThread: Opening native model 29%
+sequence=26 status=Ok emitter=WorkerThread: Opening native model 30%
+sequence=27 status=Ok emitter=WorkerThread: Opening native model 30%
+sequence=28 status=Ok emitter=WorkerThread: Opening native model 31%
+sequence=29 status=Ok emitter=WorkerThread: Opening native model 31%

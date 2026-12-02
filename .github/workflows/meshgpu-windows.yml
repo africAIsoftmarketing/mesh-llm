@@ -1,0 +1,111 @@
+name: windows
+on:
+  push:
+    branches: [main]
+    paths: ["meshgpu/**", ".github/workflows/meshgpu-windows.yml"]
+  workflow_dispatch:
+    inputs:
+      lmstudio_runtime_url:
+        description: "URL d'un zip du dossier runtime LM Studio v2.80.1 (facultatif, pour la piste B réelle)"
+        required: false
+env:
+  LLAMA_TAG: b12600
+  LLAMA_COMMIT: 29b52d398
+jobs:
+  msvc:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Clone llama.cpp b12600 and apply MeshGPU patches
+        run: |
+          git clone --depth 1 --branch $env:LLAMA_TAG https://github.com/ggml-org/llama.cpp llama.cpp
+          if ((git -C llama.cpp rev-parse --short=9 HEAD) -ne $env:LLAMA_COMMIT) { throw "mauvais commit" }
+          Get-ChildItem meshgpu/patches/*.patch | ForEach-Object { git -C llama.cpp apply $_.FullName }
+      - name: Build llama.cpp with MSVC (GGML_BACKEND_DL, CPU + RPC)
+        run: |
+          cmake -S llama.cpp -B llama.cpp/build -G "Visual Studio 17 2022" -A x64 `
+            -DGGML_BACKEND_DL=ON -DBUILD_SHARED_LIBS=ON -DGGML_RPC=ON -DGGML_NATIVE=OFF `
+            -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
+          cmake --build llama.cpp/build --config Release -j 4 --target llama-server llama-completion ggml-rpc-server ggml-cpu ggml-rpc
+          Get-ChildItem llama.cpp/build/bin/Release
+      - name: Build ggml-meshllm.dll with MSVC (static CRT, ggml-base only)
+        run: |
+          $lib = (Get-ChildItem -Recurse llama.cpp/build -Filter ggml-base.lib | Select-Object -First 1).FullName
+          cmake -S meshgpu/backend/ggml-meshllm -B build-meshllm -G "Visual Studio 17 2022" -A x64 `
+            -DLLAMA_CPP_DIR="$PWD/llama.cpp" -DGGML_BASE_LIB="$lib"
+          cmake --build build-meshllm --config Release
+          Copy-Item build-meshllm/Release/ggml-meshllm.dll llama.cpp/build/bin/Release/
+      - name: Test - DLL imports (must be ggml-base.dll + system only)
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem -Recurse "$vs\VC\Tools\MSVC" -Filter dumpbin.exe | Where-Object FullName -match 'Hostx64\\x64' | Select-Object -First 1
+          & $dumpbin.FullName /dependents /exports llama.cpp/build/bin/Release/ggml-meshllm.dll | Tee-Object proofs-dumpbin.txt
+          if (Select-String -Path proofs-dumpbin.txt -Pattern '^\s+ggml\.dll' -Quiet) { throw "dépendance interdite vers ggml.dll" }
+      - name: Test - Phase A on Windows (listing + identical answers)
+        run: |
+          $bin = "$PWD/llama.cpp/build/bin/Release"
+          Invoke-WebRequest https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf -OutFile m.gguf
+          $env:MESHLLM_VRAM_GB = "4"
+          $args1 = @("-m","m.gguf","-p","The capital of France is","-n","48","--temp","0","--seed","1","-no-cnv","--no-warmup")
+          & "$bin/llama-completion.exe" @args1 -ngl 0 -dev none 2>$null | Out-File -Encoding utf8 cpu.out
+          $env:GGML_BACKEND_PATH = "$bin/ggml-meshllm.dll"
+          & "$bin/llama-server.exe" --list-devices 2>&1 | Tee-Object list.txt
+          if (-not (Select-String -Path list.txt -Pattern "MeshLLM0" -Quiet)) { throw "MeshLLM0 absent" }
+          & "$bin/llama-completion.exe" @args1 -ngl 4 -dev MeshLLM0 2>a2.err | Out-File -Encoding utf8 a2.out
+          Select-String -Path a2.err -Pattern "\[meshllm\]" | Select-Object -First 8
+          if ((Get-FileHash cpu.out).Hash -ne (Get-FileHash a2.out).Hash) { throw "réponses différentes" } else { "IDENTIQUE" }
+      - name: Test - Phase B on Windows (remote stage behind encrypted tunnel)
+        run: |
+          $bin = "$PWD/llama.cpp/build/bin/Release"
+          cd meshgpu/app; go test ./... ; go build -o ../../meshgpu.exe . ; cd ../..
+          "0123456789abcdef-ci-secret" | Out-File -Encoding ascii -NoNewline tok.txt
+          $w = Start-Process "$bin/ggml-rpc-server.exe" -ArgumentList "-H","127.0.0.1","-p","50052","-c" -PassThru -RedirectStandardError worker.err
+          $s = Start-Process ./meshgpu.exe -ArgumentList "tunnel","serve","--listen","127.0.0.1:7443","--forward","127.0.0.1:50052","--token-file","tok.txt","--cert-dir","cert" -PassThru -RedirectStandardError node.log
+          Start-Sleep 3
+          $fp = (Select-String -Path node.log -Pattern "empreinte=([0-9a-f]+)").Matches[0].Groups[1].Value
+          $c = Start-Process ./meshgpu.exe -ArgumentList "tunnel","connect","--listen","127.0.0.1:50053","--remote","127.0.0.1:7443","--token-file","tok.txt","--pin",$fp -PassThru -RedirectStandardError pc.log
+          Start-Sleep 2
+          $env:GGML_BACKEND_PATH = "$bin/ggml-meshllm.dll"; $env:MESHLLM_ENDPOINT = "127.0.0.1:50053"
+          $args1 = @("-m","m.gguf","-p","The capital of France is","-n","48","--temp","0","--seed","1","-no-cnv","--no-warmup")
+          & "$bin/llama-completion.exe" @args1 -ngl 4 -dev MeshLLM0 2>b.err | Out-File -Encoding utf8 b.out
+          Select-String -Path b.err -Pattern "\[meshllm\]" | Select-Object -First 8
+          Stop-Process -Id $c.Id,$s.Id,$w.Id
+          Get-Content pc.log
+          if ((Get-FileHash cpu.out).Hash -ne (Get-FileHash b.out).Hash) { throw "réponses différentes" } else { "IDENTIQUE" }
+      - name: Test - LM Studio runtime v2.80.1 (track B, only when a runtime zip URL is given)
+        if: ${{ github.event.inputs.lmstudio_runtime_url != '' }}
+        run: |
+          Invoke-WebRequest "${{ github.event.inputs.lmstudio_runtime_url }}" -OutFile rt.zip
+          Expand-Archive rt.zip -DestinationPath lmrt
+          $rt = (Get-ChildItem -Recurse lmrt -Filter ggml-base.dll | Select-Object -First 1).DirectoryName
+          ./meshgpu.exe diag-lmstudio $rt "$PWD/llama.cpp/build/bin/Release/ggml-meshllm.dll"
+          $env:GGML_BACKEND_PATH = "$PWD/llama.cpp/build/bin/Release/ggml-meshllm.dll"; $env:MESHLLM_VRAM_GB = "4"
+          & "$rt/llama-server.exe" --list-devices 2>&1 | Tee-Object lm-list.txt
+          if (-not (Select-String -Path lm-list.txt -Pattern "MeshLLM0" -Quiet)) { throw "MeshLLM0 non listé par le llama-server de LM Studio" }
+      - name: Build MeshGPU.exe (embeds ggml-meshllm.dll + ggml-rpc.dll)
+        run: |
+          Copy-Item llama.cpp/build/bin/Release/ggml-meshllm.dll, llama.cpp/build/bin/Release/ggml-rpc.dll meshgpu/app/payload/
+          cd meshgpu/app
+          $env:GOOS = "windows"; $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-s -w" -o ../../MeshGPU.exe .
+          cd ../..
+          ./MeshGPU.exe version
+          ./MeshGPU.exe prereq
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshgpu-windows
+          path: |
+            MeshGPU.exe
+            llama.cpp/build/bin/Release/ggml-meshllm.dll
+            llama.cpp/build/bin/Release/ggml-rpc.dll
+            proofs-dumpbin.txt
+            list.txt
+            a2.err
+            b.err
+            pc.log

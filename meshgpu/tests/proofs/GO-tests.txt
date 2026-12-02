@@ -1,0 +1,28 @@
+=== RUN   TestTunnelPinningAndToken
+2026/12/02 18:32:03 [tunnel] serve 127.0.0.1:32809 -> 127.0.0.1:33243 (TLS 1.3) empreinte=93ff0cea75e0274e61e9ed65f914a09dae92c5fb0fce8ada8766c21ff136116c
+2026/12/02 18:32:03 [tunnel] connect 127.0.0.1:32929 -> 127.0.0.1:32809 (TLS 1.3, certificat épinglé)
+2026/12/02 18:32:03 [tunnel] connect 127.0.0.1:33213 -> 127.0.0.1:32809 (TLS 1.3, certificat épinglé)
+2026/12/02 18:32:03 [tunnel] connect 127.0.0.1:33269 -> 127.0.0.1:32809 (TLS 1.3, certificat épinglé)
+2026/12/02 18:32:03 [tunnel] session authentifiée de 127.0.0.1:33428
+2026/12/02 18:32:03 [tunnel] serve session fermée : 0.00 MiB envoyés, 0.00 MiB reçus, 0s
+2026/12/02 18:32:03 [tunnel] connect session fermée : 0.00 MiB envoyés, 0.00 MiB reçus, 0s
+2026/12/02 18:32:03 [tunnel] connexion au nœud impossible : empreinte du certificat du nœud inattendue
+2026/12/02 18:32:03 [tunnel] handshake refusé de 127.0.0.1:33438 : remote error: tls: bad certificate
+2026/12/02 18:32:03 [tunnel] authentification refusée de 127.0.0.1:33454
+2026/12/02 18:32:03 [tunnel] connect session fermée : 0.00 MiB envoyés, 0.00 MiB reçus, 0s
+--- PASS: TestTunnelPinningAndToken (0.41s)
+=== RUN   TestOllamaShim
+--- PASS: TestOllamaShim (0.00s)
+=== RUN   TestDockerRunArgs
+--- PASS: TestDockerRunArgs (0.00s)
+=== RUN   TestSummarizeLogs
+--- PASS: TestSummarizeLogs (0.00s)
+=== RUN   TestRankPeers
+--- PASS: TestRankPeers (0.00s)
+=== RUN   TestInspectBackendDLL
+    app_test.go:186: ggml-meshllm.dll : x86_64, MinGW, imports [ggml-base.dll KERNEL32.dll msvcrt.dll], exports [ggml_backend_init ggml_backend_score]
+--- PASS: TestInspectBackendDLL (0.00s)
+=== RUN   TestGuard
+--- PASS: TestGuard (0.00s)
+PASS
+ok  	github.com/meshgpu/meshgpu	0.414s

@@ -1,0 +1,16 @@
+Configuration UI is read-only: no owner identity found. To enable saving config from the UI: mesh-llm auth init --no-passphrase mesh-llm serve --owner-required
+node_availability: node_availability node_starting
+/root/work/noble/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1: unrecognized option '--log-format'
+Try '/root/work/noble/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 --help' for more information.
+[2m2026-12-02T18:36:26.982337Z[0m [31mERROR[0m [2mmesh_llm_host_runtime::plugin[0m[2m:[0m Plugin failed to load [3mplugin[0m[2m=[0mblobstore [3merror[0m[2m=[0mTimed out waiting for plugin 'blobstore'
+📡 Peer 25ce22e540 RTT: 0ms (direct) [path info]
+Connected to bootstrap peer; awaiting mesh admission
+✅ joined mesh unnamed
+📡 Invite created for mesh 4902c1725439f391d9d8cb4a95d5608e: <jeton-invitation-masqué>
+📡 Peer 25ce22e540 RTT: 0ms (direct) [path info]
+api ready at http://127.0.0.1:9338
+web console ready at http://127.0.0.1:3132
+📡 client ready
+📡 Peer 25ce22e540 RTT: 0ms (direct)
+📡 Peer 25ce22e540 RTT: 0ms (direct) [path info]
+📡 Peer 25ce22e540 RTT: 0ms (direct)

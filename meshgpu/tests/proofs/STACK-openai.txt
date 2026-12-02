@@ -1,0 +1,2 @@
+The capital of France is Paris.
+tok/s 236.8 prompt_ms 17.688

@@ -1,0 +1,37 @@
+[meshllm] registry MeshLLM loaded: device MeshLLM0, mode local, api v3
+0.00.005.681 I llama_completion: llama backend init
+0.00.005.688 I llama_completion: load the model and apply lora adapter, if any
+[meshllm] loaded /root/work/llama.cpp/build/bin/libggml-cpu.so
+[meshllm] backend MeshLLM0 initialised (local via CPU)
+[meshllm] backend freed: 0 graph computes, 0.0 ms total, in 0.00 MiB, out 0.00 MiB
+[meshllm] buffer 39.46 MiB allocated (total 39.46 MiB)
+[meshllm] backend MeshLLM0 initialised (local via CPU)
+[meshllm] buffer 18.00 MiB allocated (total 57.46 MiB)
+[meshllm] buffer 97.12 MiB allocated (total 154.59 MiB)
+0.00.294.033 I cmn          init: llama threadpool init, n_threads = 8
+0.00.295.127 I 
+0.00.295.209 I system_info: n_threads = 8 (n_threads_batch = 8) / 16 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | DOTPROD = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.295.213 I 
+0.00.295.316 I sampler seed: 4294967295
+0.00.295.327 I sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.00.295.335 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+0.00.295.336 I generate: n_ctx = 8192, n_batch = 2048, n_predict = 48, n_keep = 0
+0.00.295.339 I 
+[meshllm] graph_compute #1: 99 nodes, layers 26..29, input MeshLLM0#ffn_inp-26#0 [576 x 5] 11.2 KiB, output result_output 192.0 KiB, 0.97 ms (local)
+[meshllm] graph_compute #2: 99 nodes, layers 26..29, input MeshLLM0#ffn_inp-26#0 [576 x 1] 2.2 KiB, output result_output 192.0 KiB, 0.55 ms (local)
+[meshllm] graph_compute #3: 99 nodes, layers 26..29, input MeshLLM0#ffn_inp-26#0 [576 x 1] 2.2 KiB, output result_output 192.0 KiB, 0.51 ms (local)
+[meshllm] graph_compute #32: 99 nodes, layers 26..29, input MeshLLM0#ffn_inp-26#0 [576 x 1] 2.2 KiB, output result_output 192.0 KiB, 0.55 ms (local)
+0.00.754.635 I common_perf_print:    sampling time =       3.15 ms
+0.00.754.636 I common_perf_print:    samplers time =       1.48 ms /    53 tokens
+0.00.754.640 I common_perf_print:        load time =       5.53 ms
+0.00.754.641 I common_perf_print: prompt eval time =       5.27 ms /     5 tokens (    1.05 ms per token,   949.49 tokens per second)
+0.00.754.644 I common_perf_print:        eval time =     449.41 ms /    47 runs   (    9.56 ms per token,   104.58 tokens per second)
+0.00.754.644 I common_perf_print:       total time =     459.52 ms /    52 tokens
+0.00.754.645 I common_perf_print: unaccounted time =       1.70 ms /   0.4 %      (total - sampling - prompt eval - eval) / (total)
+0.00.754.649 I common_perf_print:    graphs reused =         46
+0.00.754.650 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+[meshllm] backend freed: 48 graph computes, 47.1 ms total, in 0.11 MiB, out 9.00 MiB

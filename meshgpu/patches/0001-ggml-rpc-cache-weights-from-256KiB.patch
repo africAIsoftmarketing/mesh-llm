@@ -1,0 +1,13 @@
+diff --git a/ggml/src/ggml-rpc/ggml-rpc.cpp b/ggml/src/ggml-rpc/ggml-rpc.cpp
+index e4a84cb..fddccc3 100644
+--- a/ggml/src/ggml-rpc/ggml-rpc.cpp
++++ b/ggml/src/ggml-rpc/ggml-rpc.cpp
+@@ -115,7 +115,7 @@ static const char * rpc_cmd_name(enum rpc_cmd cmd) {
+ }
+ 
+ // Try RPC_CMD_SET_TENSOR_HASH first when data size is larger than this threshold
+-const size_t HASH_THRESHOLD = 10 * 1024 * 1024;
++const size_t HASH_THRESHOLD = 256 * 1024; // meshgpu: cache every weight tensor >= 256 KiB
+ 
+ // Maximum number of graphs cached per device; client and server must use the same value
+ // so that both sides clear their caches at the same point in the message stream

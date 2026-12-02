@@ -1,0 +1,38 @@
+[meshllm] registry MeshLLM loaded: device MeshLLM0, mode remote, api v3
+0.00.007.640 I llama_completion: llama backend init
+0.00.007.648 I llama_completion: load the model and apply lora adapter, if any
+[meshllm] loaded /root/work/llama.cpp/build/bin/libggml-rpc.so
+[meshllm] remote mode: connected to stage worker 127.0.0.1:50053 (127.0.0.1:50053) in 1.6 ms
+[meshllm] backend MeshLLM0 initialised (remote via RPC0[127.0.0.1:50053])
+[meshllm] backend freed: 0 graph computes, 0.0 ms total, in 0.00 MiB, out 0.00 MiB
+[meshllm] remote buffer 50.23 MiB allocated on stage worker (total 50.23 MiB)
+[meshllm] backend MeshLLM0 initialised (remote via RPC0[127.0.0.1:50053])
+[meshllm] remote buffer 36.00 MiB allocated on stage worker (total 86.23 MiB)
+[meshllm] remote buffer 97.12 MiB allocated on stage worker (total 183.36 MiB)
+0.00.340.742 I cmn          init: llama threadpool init, n_threads = 8
+0.00.341.880 I 
+0.00.341.971 I system_info: n_threads = 8 (n_threads_batch = 8) / 16 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | DOTPROD = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.341.974 I 
+0.00.342.084 I sampler seed: 4294967295
+0.00.342.096 I sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.00.342.105 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+0.00.342.106 I generate: n_ctx = 8192, n_batch = 2048, n_predict = 48, n_keep = 0
+0.00.342.106 I 
+[meshllm] graph_compute #1: 191 nodes, layers 24..29, input MeshLLM0#l_out-23#0 [576 x 5] 11.2 KiB, output result_output 192.0 KiB, 0.12 ms (remote stage)
+[meshllm] graph_compute #2: 191 nodes, layers 24..29, input MeshLLM0#l_out-23#0 [576 x 1] 2.2 KiB, output result_output 192.0 KiB, 0.13 ms (remote stage)
+[meshllm] graph_compute #3: 191 nodes, layers 24..29, input MeshLLM0#l_out-23#0 [576 x 1] 2.2 KiB, output result_output 192.0 KiB, 0.05 ms (remote stage)
+[meshllm] graph_compute #32: 191 nodes, layers 24..29, input MeshLLM0#l_out-23#0 [576 x 1] 2.2 KiB, output result_output 192.0 KiB, 0.04 ms (remote stage)
+0.01.416.205 I common_perf_print:    sampling time =      10.64 ms
+0.01.416.208 I common_perf_print:    samplers time =       1.62 ms /    53 tokens
+0.01.416.212 I common_perf_print:        load time =       9.56 ms
+0.01.416.213 I common_perf_print: prompt eval time =       9.27 ms /     5 tokens (    1.85 ms per token,   539.32 tokens per second)
+0.01.416.214 I common_perf_print:        eval time =    1052.43 ms /    47 runs   (   22.39 ms per token,    44.66 tokens per second)
+0.01.416.214 I common_perf_print:       total time =    1074.33 ms /    52 tokens
+0.01.416.215 I common_perf_print: unaccounted time =       1.99 ms /   0.2 %      (total - sampling - prompt eval - eval) / (total)
+0.01.416.215 I common_perf_print:    graphs reused =         46
+0.01.416.215 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+[meshllm] backend freed: 48 graph computes, 2.2 ms total, in 0.11 MiB, out 9.00 MiB

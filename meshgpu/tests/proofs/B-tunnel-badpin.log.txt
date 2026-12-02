@@ -1,0 +1,2 @@
+2026/12/02 18:23:54 [tunnel] connect 127.0.0.1:50054 -> 127.0.0.1:7443 (TLS 1.3, certificat épinglé)
+2026/12/02 18:24:05 [tunnel] connexion au nœud impossible : empreinte du certificat du nœud inattendue

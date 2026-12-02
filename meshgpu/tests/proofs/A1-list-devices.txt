@@ -1,0 +1,3 @@
+[meshllm] registry MeshLLM loaded: device MeshLLM0, mode local, api v3
+Available devices:
+  MeshLLM0: mesh-llm virtual GPU (local delegation) (4096 MiB, 4096 MiB free)

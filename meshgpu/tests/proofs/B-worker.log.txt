@@ -1,0 +1,150 @@
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/23085e0fbf6b661a'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/6dee1f822bc21717'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/818852f7a30c9f4c'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/f2d9aa5262f145de'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/a201a81f3f4f60bc'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/616ac7b22cc2da84'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/c973a1e231f80906'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/fdba0bda04b99f64'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/6add8324e0a3c9a4'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/6b90dbc9cd3cca76'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/54cb13180d29aca8'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/391ed6ead772a24e'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/69be1bff204709f4'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/dc1090eadb81f192'
+[set_tensor] saved to '/root/.cache/llama.cpp/rpc/6312d10bba8bd9ca'
+recv returned 0 (peer closed?)
+Client connection closed

@@ -1,0 +1,30 @@
+# MeshGPU engine. MeshGPU.exe drives the same container with "docker run"; this file is for manual use.
+#   MODEL_DIR=C:/Modeles MODEL=mon-modele.gguf docker compose up -d
+services:
+  meshgpu:
+    image: ${MESHGPU_IMAGE:-ghcr.io/meshgpu/meshgpu:cuda12-b12600}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: meshgpu
+    restart: on-failure:3
+    command: ["serve"]
+    gpus: all
+    ports:
+      - "127.0.0.1:8080:8080"     # OpenAI API  -> http://127.0.0.1:8080/v1
+      - "127.0.0.1:11434:11434"   # Ollama-compatible API
+      - "127.0.0.1:3131:3131"     # mesh-llm console (client), read by MeshGPU.exe
+    volumes:
+      - ${MODEL_DIR:-./models}:/models:ro
+    environment:
+      MODEL: /models/${MODEL:?nom du fichier GGUF}
+      DEVICES: ${DEVICES:-CUDA0,MeshLLM0}
+      NGL: ${NGL:-99}
+      CTX: ${CTX:-4096}
+      TENSOR_SPLIT: ${TENSOR_SPLIT:-}
+      MESHLLM_VRAM_GB: ${MESHLLM_VRAM_GB:-8}
+      MESHGPU_MODE: ${MESHGPU_MODE:-local}
+      NODE_ADDR: ${NODE_ADDR:-}
+      MESHGPU_TUNNEL_PIN: ${MESHGPU_TUNNEL_PIN:-}
+      MESHGPU_TUNNEL_TOKEN: ${MESHGPU_TUNNEL_TOKEN:-}
+      MESH_JOIN: ${MESH_JOIN:-}
