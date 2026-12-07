@@ -1,8 +1,10 @@
 name: build-windows-app
+# MeshGPU.exe (Go, windows/amd64) with the MSVC DLLs embedded, plus the Inno Setup installer.
 on:
   workflow_call:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ["meshgpu/app/**", "meshgpu/installer/**", "meshgpu/tests/**", ".github/workflows/build-windows-app.yml"]
 jobs:
   backend:
@@ -10,37 +12,63 @@ jobs:
   app:
     needs: backend
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
-      - name: Versions
-        shell: pwsh
-        run: Get-Content meshgpu/versions.env | ForEach-Object { $_ >> $env:GITHUB_ENV }
+      - name: Versions and default image
+        run: |
+          Get-Content meshgpu/versions.env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $_ >> $env:GITHUB_ENV }
+          $owner = "${{ github.repository_owner }}".ToLower()
+          $ref = "${{ github.ref_name }}".ToLower().Replace('/', '-')
+          "MESHGPU_IMAGE=ghcr.io/$owner/meshgpu:$ref" >> $env:GITHUB_ENV
+          "MESHGPU_VERSION=${{ github.ref_name }}" >> $env:GITHUB_ENV
       - uses: actions/setup-go@v5
         with: { go-version: "${{ env.GO_VERSION }}", cache-dependency-path: meshgpu/app/go.mod }
       - uses: actions/download-artifact@v4
-        with: { name: backend-windows, path: payload }
+        with: { name: backend-windows, path: backend-windows }
+      - uses: actions/download-artifact@v4
+        with: { name: backend-linux, path: backend-linux }
+      - name: Node executor bundle reference (URL of this Release + SHA-256), embedded for deploy-node
+        run: |
+          $sha = (Get-Content backend-linux/meshgpu-node-executor-linux-cuda12.tar.gz.sha256).Split(' ')[0]
+          "NODE_SHA=$sha" >> $env:GITHUB_ENV
+          "NODE_URL=https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/meshgpu-node-executor-linux-cuda12.tar.gz" >> $env:GITHUB_ENV
+      - name: Embed the MSVC DLLs in the binary (go:embed payload/*)
+        run: |
+          $dlls = Get-ChildItem -Recurse backend-windows -Include ggml-meshllm.dll, ggml-rpc.dll, ggml_llamacpp_shim.dll
+          if (-not ($dlls | Where-Object Name -eq 'ggml-meshllm.dll')) { throw "ggml-meshllm.dll absent de l'artefact backend-windows" }
+          $dlls | ForEach-Object { Copy-Item $_.FullName meshgpu/app/payload/ }
+          Get-ChildItem meshgpu/app/payload
       - name: Unit tests + MeshGPU.exe (windows/amd64)
-        shell: pwsh
         working-directory: meshgpu/app
         run: |
           go vet ./...
+          if ($LASTEXITCODE) { throw "go vet" }
+          $env:MESHGPU_TEST_DLL = "$PWD/payload/ggml-meshllm.dll"
           go test ./...
+          if ($LASTEXITCODE) { throw "go test" }
           $env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
-          go build -trimpath -ldflags "-s -w -X main.version=${{ github.ref_name }}" -o ../../payload/MeshGPU.exe .
-      - name: Smoke - UI serves and quits
-        shell: pwsh
+          New-Item -ItemType Directory -Force ../../payload | Out-Null
+          go build -trimpath -ldflags "-s -w -X main.version=$env:MESHGPU_VERSION -X main.defaultImage=$env:MESHGPU_IMAGE -X main.nodeBundleURL=$env:NODE_URL -X main.nodeBundleSHA256=$env:NODE_SHA" -o ../../payload/MeshGPU.exe .
+          if ($LASTEXITCODE) { throw "go build" }
+      - name: Smoke - UI serves, embeds the DLL, and quits
         run: |
           $p = Start-Process payload/MeshGPU.exe -ArgumentList "ui","--no-browser","--port","7600" -PassThru
           Start-Sleep 3
           if ($p.HasExited) { throw "MeshGPU.exe s'est arrêté" }
           Stop-Process -Id $p.Id
+          ./payload/MeshGPU.exe version
+          ./payload/MeshGPU.exe payload-check
+          if ($LASTEXITCODE) { throw "DLL non embarquée" }
       - name: Installer (Inno Setup)
-        shell: pwsh
         run: |
-          Copy-Item -Recurse meshgpu/tests, meshgpu/docs, meshgpu/docker-compose.yml payload/
+          Copy-Item -Recurse meshgpu/tests, meshgpu/docs, meshgpu/docker-compose.yml, meshgpu/versions.env payload/
+          Get-ChildItem -Recurse backend-windows -Filter *.dll | ForEach-Object { Copy-Item $_.FullName payload/ }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc /DAppVersion="${{ github.ref_name }}" /DPayload="$PWD\payload" meshgpu/installer/meshgpu.iss
+          & $iscc /DAppVersion="$env:MESHGPU_VERSION" /DPayload="$PWD\payload" meshgpu/installer/meshgpu.iss
           if (-not (Test-Path meshgpu/installer/Output/MeshGPU-Setup.exe)) { throw "installateur absent" }
       - uses: actions/upload-artifact@v4
         with:

@@ -1,1 +1,4 @@
 .build/
+/app/meshgpu
+/app/meshgpu.exe
+/app/payload/*.dll

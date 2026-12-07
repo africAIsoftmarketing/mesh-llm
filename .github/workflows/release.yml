@@ -1,4 +1,5 @@
 name: release
+# On a v* tag (or manually): builds everything and publishes a single GitHub Release.
 on:
   push:
     tags: ["v*"]
@@ -20,17 +21,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: art }
       - name: Assemble
+        id: a
         run: |
           mkdir rel
           find art -type f \( -name 'MeshGPU*.exe' -o -name '*.dll' -o -name '*.so' -o -name 'meshgpu-node-executor*' -o -name 'proofs-*.txt' \) -exec cp {} rel/ \;
           cp meshgpu/docker-compose.yml meshgpu/versions.env rel/
           (cd meshgpu && zip -qr ../rel/meshgpu-tests.zip tests && zip -qr ../rel/meshgpu-docs.zip docs README.md)
           (cd rel && sha256sum * > SHA256SUMS.txt) && ls -la rel
+          echo "node_sha=$(cut -d' ' -f1 rel/meshgpu-node-executor-linux-cuda12.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "ref=$(echo '${{ github.ref_name }}' | tr '/' '-' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
           files: rel/*
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('manual-{0}', github.run_number) }}
           prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
           body: |
-            MeshGPU ${{ github.ref_name }} — image : ghcr.io/${{ github.repository_owner }}/meshgpu:${{ github.ref_name }}
-            Les contrôles CI ne prouvent pas l'e-GPU : exécutez tests/run-pc.ps1 et tests/run-node.sh (voir docs/PREMIER-LANCEMENT.md).
+            MeshGPU ${{ github.ref_name }}
+            - Image : `ghcr.io/${{ steps.a.outputs.owner }}/meshgpu:${{ steps.a.outputs.ref }}`
+            - Paquet de l'exécuteur nœud : `meshgpu-node-executor-linux-cuda12.tar.gz`, SHA-256 `${{ steps.a.outputs.node_sha }}`
+              (à passer à `MeshGPU.exe deploy-node --sha256`)
+
+            Les contrôles CI ne prouvent pas l'e-GPU : exécutez `tests/run-pc.ps1` et `tests/run-node.sh`
+            (voir `docs/PREMIER-LANCEMENT.md`).
