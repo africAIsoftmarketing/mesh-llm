@@ -41,7 +41,7 @@ jobs:
           git config --global --add safe.directory '*'
           git clone --depth 1 --branch "$LLAMA_TAG" https://github.com/ggml-org/llama.cpp llama.cpp
           test "$(git -C llama.cpp rev-parse --short=9 HEAD)" = "$LLAMA_COMMIT"
-          for p in meshgpu/patches/*.patch; do git -C llama.cpp apply "$p"; done
+          for p in meshgpu/patches/*.patch; do git -C llama.cpp apply "$GITHUB_WORKSPACE/$p"; done   # -C: path must be absolute
       - name: Build llama.cpp (CUDA, GGML_BACKEND_DL) + ggml-meshllm
         run: |
           cmake -S llama.cpp -B b -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_BACKEND_DL=ON -DBUILD_SHARED_LIBS=ON \

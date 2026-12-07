@@ -20,7 +20,7 @@ RUN cmake -S llama.cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DGGML_BACKEND_DL=ON -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON \
       -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$(echo "${CUDA_ARCHS}" | tr , ';')" -DGGML_RPC=ON \
       -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined \
- && cmake --build build -j"$(nproc)" --target llama-server llama-completion ggml-rpc-server ggml-cpu ggml-cuda ggml-rpc
+ && cmake --build build -j"$(nproc)" --target llama-server llama-completion ggml-rpc-server ggml
 COPY backend/ggml-meshllm/ /src/ggml-meshllm/
 RUN cmake -S ggml-meshllm -B build-meshllm -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DLLAMA_CPP_DIR=/src/llama.cpp -DGGML_BASE_LIB=/src/build/bin/libggml-base.so \
