@@ -7,7 +7,7 @@ ARG UBUNTU=ubuntu24.04
 FROM nvidia/cuda:${CUDA_VERSION}-devel-${UBUNTU} AS build
 ARG LLAMA_TAG=b12600
 ARG LLAMA_COMMIT=29b52d398
-ARG CUDA_ARCHS="75;80;86;89;90;120"
+ARG CUDA_ARCHS=75,80,86,89,90,120
 ARG GO_VERSION=1.23.4
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       git cmake ninja-build build-essential ca-certificates curl && rm -rf /var/lib/apt/lists/*
@@ -18,7 +18,7 @@ COPY patches/ /src/patches/
 RUN cd llama.cpp && for p in /src/patches/*.patch; do git apply "$p" || exit 1; done
 RUN cmake -S llama.cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DGGML_BACKEND_DL=ON -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON \
-      -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHS}" -DGGML_RPC=ON \
+      -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$(echo "${CUDA_ARCHS}" | tr , ';')" -DGGML_RPC=ON \
       -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined \
  && cmake --build build -j"$(nproc)" --target llama-server llama-completion ggml-rpc-server ggml-cpu ggml-cuda ggml-rpc
 COPY backend/ggml-meshllm/ /src/ggml-meshllm/
