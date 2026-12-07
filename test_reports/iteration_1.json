@@ -1,0 +1,41 @@
+{
+  "summary": "Frontend E2E (Playwright, desktop 1920x1080 + mobile 390) of the MeshGPU French local web UI on all 6 tabs, plus curl checks of the token guard. Everything requested works with 0 JS errors: header pills; prereq list (docker-cli KO with fix button, docker-engine KO, nvidia-host optional '!'); recheck; the live -dev/-ngl/-ts preview; the remote box shown or hidden by mode-select; save toast 'Configuration enregistrée' and values kept after reload (with ?t= and also without it, via sessionStorage); French error toasts for pick-model and native injection (Windows only); detect-devices output; start-engine error toast without crashing the UI; mesh summary (Pairs 1, client, private, 0.80.0, Nœud recommandé) with the invite token masked and pill 'Maillage : 1 pair(s)'; LM Studio URLs and diag findings; timestamped French journal lines. Security: /api/state returns 403 with no header, 403 with a wrong token and 200 with the right one; POST without a token returns 403. Only minor UX issues found. The original config was restored at the end through POST /api/config. quit-button was not clicked, so the servers keep running.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "GET /api/state", "issue": "config.node_token (the shared secret) is returned in plain text and filled into the password input. The endpoint is token-guarded and local only, but the secret could be masked or kept write-only."},
+    {"endpoint": "POST /api/config", "issue": "Save accepts an invalid remote config (secret shorter than 16 characters). Validation only happens at /api/start ('mode nœud : adresse, empreinte et secret (16 caractères min.) obligatoires'), so the user sees 'Configuration enregistrée' for a config that cannot start."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Engine tab test", "issue": "When /api/test fails, test-output stays on 'Génération…' forever. The busy() catch does not reset it.", "selector": "[data-testid=test-output]", "priority": "LOW"},
+      {"component": "Header mesh pill", "issue": "status-mesh shows 'Maillage …' until the user opens the Maillage tab, because refreshState() never polls /api/mesh.", "selector": "[data-testid=status-mesh]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Error toasts", "issue": "Some backend errors reach the toast as raw English Go text, for example 'exec: \"docker\": executable file not found in $PATH' and 'Post \"http://127.0.0.1:8080/v1/chat/completions\": dial tcp ... connection refused'. They should be wrapped in a French message such as 'Docker introuvable' or 'Moteur non démarré'. The same raw text appears in devices-output.", "affected_selectors": ["[data-testid=toast]", "[data-testid=devices-output]"]}
+    ],
+    "design_issues": [
+      {"screen": "Maillage summary", "issues": ["'Nœud recommandé' is cut at 40 characters (slice(0,40)). With a long hostname the VRAM and RTT part is lost, and the text wraps over 4 lines in a large mono font."]},
+      {"screen": "Config (mobile 390px)", "issues": ["The '--gpus all' checkbox label breaks awkwardly: the '(' , the code and the ')' land on separate flex columns."]},
+      {"screen": "Desktop", "issues": ["Content is capped at about 1000px wide, which leaves about 40% of a 1920 screen empty. Acceptable, just noting it."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Reset test-output (for example to the error text) when the run-test call fails",
+    "Poll /api/mesh periodically (or once at load) so the header mesh pill is filled",
+    "Translate or wrap raw Go errors (docker missing, connection refused) into French messages",
+    "Optionally validate the remote-mode config at save time, not only at start",
+    "Optionally mask node_token in /api/state",
+    "Show hostname and VRAM/RTT separately in 'Nœud recommandé' instead of slicing to 40 characters"
+  ],
+  "critical_code_review_comments": [
+    "app.js busy(): the error path does not restore output placeholders such as t-out and devices-out",
+    "app.js refreshState(): it only fills the form when cfg is null. That is good (no overwrite while editing), but a config saved by the other instance is not reflected until reload",
+    "The recheck button gives no success feedback (no toast); the list just re-renders"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend only; guard checks 4/4 passed)", "frontend": "100% of the requested flows work; 2 low-priority UX bugs"},
+  "seed_data_creation": "None. The config was temporarily changed (model TEST_model.gguf, ngl 40, ts 2,1, node TEST_node.lan:7443, then mode local) and restored exactly to the original values through POST /api/config.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Token testtoken-0123456789 (?t= on first load, then kept in sessionStorage; API header X-MeshGPU-Token). The original config is model C:\\Modeles\\Qwen3-32B-Q4_K_M.gguf, CUDA0,MeshLLM0, ngl 99, ts 3,1, mode remote, node noeud.lan:7443, console_port 3132. quit-button has not been tested."
+}

@@ -28,9 +28,17 @@ Windows : voir `docs/GUIDE-INSTALLATION.md`.
 |---|---|
 | `GGML_BACKEND_PATH` | chemin de `libggml-meshllm.so` / `ggml-meshllm.dll` (chargé par `ggml_backend_load_all`) |
 | `MESHLLM_DEVICE_NAME` | nom du périphérique (défaut `MeshLLM0`) |
-| `MESHLLM_VRAM_GB` | VRAM annoncée (défaut 8 en local ; en distant, mémoire du nœud si absent) |
-| `MESHLLM_ENDPOINT` | `hôte:port` du worker d'étage (via le tunnel) : active le mode distant |
+| `MESHLLM_MODE` | `remote` par défaut ; `local` = **diagnostic** (calcul sur le PC, affiché en rouge) |
+| `MESHLLM_TRANSPORT` | `rpc-tunnel` (défaut, voie 5.1 b) ; `skippy` échoue explicitement |
+| `MESHLLM_VRAM_GB` | forçage de la VRAM annoncée ; absent = VRAM libre réelle du nœud |
+| `MESHLLM_ENDPOINT` | `hôte:port` local du tunnel vers l'exécuteur du nœud ; injoignable = échec franc, aucun repli |
 | `MESHLLM_LOG` | 0 = muet, 1 = journal, 2 = chaque calcul, 3 = détail des entrées |
+
+## Documents
+- `docs/PREMIER-LANCEMENT.md` : de la Release à LM Studio
+- `docs/choix-techniques.md` : choix §5 avec sources citées
+- `tests/run-pc.ps1`, `tests/run-node.sh` : tests d'acceptation e-GPU
+- CI : `build-backend.yml`, `build-image.yml`, `build-windows-app.yml`, `release.yml` (versions : `versions.env`)
 
 ## État
 Voir `docs/RAPPORT-TESTS.md` : phase A et transport de la phase B prouvés sous Linux ; Windows, CUDA,

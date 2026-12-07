@@ -41,6 +41,8 @@ func main() {
 		err = runOllama(args)
 	case "forward":
 		err = runForward(args)
+	case "deploy-node":
+		err = runDeployNode(args)
 	case "diag-lmstudio":
 		err = runDiagLMStudio(args)
 	case "version", "--version":

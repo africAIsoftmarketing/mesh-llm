@@ -1,0 +1,8 @@
+- ggml-base.dll (MSVC) exporte 690 symboles ; ggml_backend_load présent : false ; chaîne GGML_BACKEND_PATH : false
+- ggml_llamacpp.dll = registre ggml (ggml.dll renommé), CPU/CUDA liés statiquement : llama.dll n'appelle ggml_backend_load_all que si aucun backend n'est enregistré, donc LM Studio IGNORE GGML_BACKEND_PATH ; llama-server.exe l'honore. Le shim MeshGPU (ggml_llamacpp.dll de remplacement) est nécessaire.
+- ggml-cpu.dll exporte ggml_backend_init : false (sinon MeshLLM0 utilise ggml_backend_cpu_reg)
+- llm_engine.dll n'importe pas ggml_backend_load_all ; imports clés : []
+- llama.dll importe ggml_backend_load_all:ggml_llamacpp.dll ; imports clés : [ggml_backend_load_all:ggml_llamacpp.dll ggml_backend_reg_count:ggml_llamacpp.dll]
+- llama-common.dll importe ggml_backend_load_all:ggml_llamacpp.dll ; imports clés : [ggml_backend_load_all:ggml_llamacpp.dll ggml_backend_register:ggml_llamacpp.dll]
+- llama-server.exe n'importe pas ggml_backend_load_all ; imports clés : []
+- ggml-meshllm.dll : x86_64, MinGW, dépendances [ggml-base.dll KERNEL32.dll msvcrt.dll], exports clés [ggml_backend_init ggml_backend_score]

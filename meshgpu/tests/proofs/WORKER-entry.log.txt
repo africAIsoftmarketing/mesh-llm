@@ -1,0 +1,74 @@
+load_backend: loaded RPC backend from /root/work/llama.cpp/build/bin/libggml-rpc.so
+2026/12/02 18:52:15 [tunnel] serve 127.0.0.1:7543 -> 127.0.0.1:50052 (TLS 1.3) empreinte=5d79da49497b6e68a127e3b3846650f0bb0ddc5fb65596a6c404f2bb49672926
+load_backend: loaded CPU backend from /root/work/llama.cpp/build/bin/libggml-cpu.so
+Starting RPC server v10.0.1
+  endpoint       : 127.0.0.1:50052
+  local cache    : /root/work/nodehome/.cache/llama.cpp/rpc
+Devices:
+  CPU: CPU (64185 MiB, 64185 MiB free)
+  transport      : TCP
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33008
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33010
+recv returned 0 (peer closed?)
+Client connection closed
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33024
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33028
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33044
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33048
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33062
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33068
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33076
+recv returned 0 (peer closed?)
+Client connection closed
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33092
+Accepted client connection
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33094
+recv returned 0 (peer closed?)
+Client connection closed
+Accepted client connection
+2026/12/02 18:52:26 [tunnel] session authentifiée de 127.0.0.1:33106
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/b781c33a3e759a55'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/732cc44182d40f5c'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/38d86c3ab4b15402'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/e0d277c44361eabb'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/6b6993c6935a15cc'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/1396b89dabc98431'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/b0e56f0a33f81440'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/7b765caefecca451'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/5cd36f9da102c818'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/49ad2370ea0176d0'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/a2054fb198b00748'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/e9e7b1e5a090fc85'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/ae46e1afaef504af'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/980ab37ed313dce1'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/daf7c84dd5ac4d1d'
+[set_tensor] saved to '/root/work/nodehome/.cache/llama.cpp/rpc/a6cde710a99f6b17'
+recv returned 0 (peer closed?)
+Client connection closed
+2026/12/02 18:52:40 [tunnel] serve session fermée : 39.92 MiB envoyés, 1.88 MiB reçus, 14.007s

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -19,6 +21,14 @@ func run(timeout time.Duration, name string, args ...string) (string, error) {
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrNotFound) {
+		err = fmt.Errorf("commande « %s » introuvable sur ce PC", name)
+		if name == "docker" {
+			err = fmt.Errorf("Docker est introuvable : installez Docker Desktop (onglet Prérequis)")
+		}
+	} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("« %s » n'a pas répondu dans le délai imparti (%s)", name, timeout)
+	}
 	return strings.TrimSpace(decodeMaybeUTF16(buf.Bytes())), err
 }
 

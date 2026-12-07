@@ -62,6 +62,7 @@ function readConfig() {
 
 function updatePreview() {
   $("remote-box").classList.toggle("on", $("f-mode").value === "remote");
+  $("diag-warn").classList.toggle("on", $("f-mode").value === "local");
   const ts = $("f-ts").value.trim();
   $("dev-preview").textContent = `llama-server -dev ${devicesString()} -ngl ${$("f-ngl").value}` + (ts ? ` -ts ${ts}` : "");
 }
@@ -97,7 +98,11 @@ function pill(id, text, cls) { const p = $(id); p.textContent = text; p.classNam
 async function refreshState() {
   try {
     const s = await api("/api/state");
-    if (!cfg) { cfg = s.config; fillConfig(cfg); }
+    if (!cfg) {
+      cfg = s.config; fillConfig(cfg);
+      $("f-token").placeholder = s.node_token_set ? "•••••• (enregistré, laisser vide pour conserver)" : "";
+      $("f-join").placeholder = s.mesh_join_set ? "•••••• (enregistré, laisser vide pour conserver)" : "";
+    }
     renderChecks(s.checks, s.checking);
     const dk = (s.checks || []).find((c) => c.id === "docker-engine");
     pill("pill-docker", "Docker " + (dk ? (dk.ok ? "prêt" : "indisponible") : "…"), dk ? (dk.ok ? "ok" : "ko") : "wait");
@@ -122,14 +127,15 @@ async function refreshLogs() {
     const s = l.summary;
     $("s-layers").textContent = s.mesh_layers || "—";
     $("s-offload").textContent = s.offloaded || "—";
-    $("s-mode").textContent = s.mesh_mode ? (s.mesh_mode === "local" ? "locale (phase A)" : "nœud distant") : "—";
+    $("s-mode").textContent = s.mesh_mode ? (s.mesh_mode === "local" ? "DIAGNOSTIC LOCAL (PC)" : "nœud distant") : "—";
+    $("s-mode").style.color = s.mesh_mode === "local" ? "var(--red)" : "";
     if (s.last_eval_tok_s && $("s-toks").textContent === "—") $("s-toks").textContent = s.last_eval_tok_s;
     $("s-buffers").textContent = Object.entries(s.buffers).map(([k, v]) => `${k} : ${v}`).join("   ·   ");
     $("mesh-lines").textContent = (s.mesh_log_lines || []).join("\n");
   } catch (e) { /* container not running */ }
 }
 
-async function refreshMesh() {
+async function refreshMesh(quiet) {
   try {
     const m = await api("/api/mesh");
     if (!m.reachable) {
@@ -141,33 +147,40 @@ async function refreshMesh() {
     const st = m.status, peers = m.ranked_peers || [];
     pill("pill-mesh", `Maillage : ${peers.length} pair(s)`, peers.length ? "ok" : "wait");
     const best = peers[0];
+    // decode ceiling: one round trip per generated token per MeshLLM0 boundary (see docs/choix-techniques.md)
+    if (best && best.rtt_ms > 0) $("s-ceil").textContent = (1000 / best.rtt_ms).toFixed(0) + " t/s max";
     const items = [["Pairs", peers.length], ["Ce nœud", st.node_id || "—"], ["Rôle", st.is_client ? "client" : "hôte"],
       ["Publication", st.publication_state || "—"], ["Version mesh-llm", st.version || "—"],
-      ["Nœud recommandé", best ? `${best.hostname || best.id} · ${best.vram_gb} Go · ${best.rtt_ms} ms` : "—"]];
+      ["Nœud recommandé", best ? (best.hostname || best.id) : "—"],
+      ["VRAM · RTT", best ? `${best.vram_gb} Go · ${best.rtt_ms} ms` : "—"]];
     $("mesh-summary").innerHTML = "";
     items.forEach(([k, v]) => {
       const d = document.createElement("div"); d.className = "stat";
-      d.innerHTML = "<span></span><b></b>"; d.firstChild.textContent = k; d.lastChild.textContent = String(v).slice(0, 40);
+      d.innerHTML = "<span></span><b></b>"; d.firstChild.textContent = k; d.lastChild.textContent = String(v).length > 24 ? String(v).slice(0, 23) + "…" : String(v); d.title = String(v);
       $("mesh-summary").appendChild(d);
     });
     $("mesh-raw").textContent = peers.map((p, i) => `${i === 0 ? "★" : " "} ${(p.hostname || p.id).padEnd(28)} ${p.role.padEnd(8)} VRAM ${String(p.vram_gb).padStart(6)} Go  RTT ${String(p.rtt_ms).padStart(5)} ms  score ${p.score.toFixed(2)}  ${(p.serving_models || []).join(", ")}`).join("\n")
       + "\n\n" + JSON.stringify({ ...st, token: st.token ? "(jeton d'invitation masqué)" : undefined }, null, 2);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { if (!quiet) toast(e.message, true); }
 }
 
-$("btn-recheck").onclick = (e) => busy(e.target, () => api("/api/prereq", {}));
+$("btn-recheck").onclick = (e) => busy(e.target, async () => { await api("/api/prereq", {}); toast("Vérification lancée"); });
 $("btn-pick").onclick = (e) => busy(e.target, async () => { const r = await api("/api/pickfile", {}); if (r.path) $("f-model").value = r.path; });
 $("btn-save").onclick = (e) => busy(e.target, async () => { cfg = await api("/api/config", readConfig()); toast("Configuration enregistrée"); });
 $("btn-devices").onclick = (e) => busy(e.target, async () => {
   $("devices-out").textContent = "Détection en cours (démarrage d'un conteneur éphémère)…";
-  const r = await api("/api/devices");
+  let r;
+  try { r = await api("/api/devices"); }
+  catch (err) { $("devices-out").textContent = "Échec de la détection : " + err.message; throw err; }
   $("devices-out").textContent = "Carte(s) NVIDIA de l'hôte :\n" + (r.host || "aucune") + "\n\nPériphériques vus par le moteur :\n" + (r.engine || r.engine_error);
 });
 $("btn-start").onclick = (e) => busy(e.target, async () => { cfg = await api("/api/config", readConfig()); await api("/api/start", {}); toast("Moteur en cours de démarrage"); });
 $("btn-stop").onclick = (e) => busy(e.target, async () => { await api("/api/stop", {}); toast("Moteur arrêté"); });
 $("btn-test").onclick = (e) => busy(e.target, async () => {
   $("t-out").textContent = "Génération…";
-  const r = await api("/api/test", { Prompt: $("t-prompt").value });
+  let r;
+  try { r = await api("/api/test", { Prompt: $("t-prompt").value }); }
+  catch (err) { $("t-out").textContent = "Échec du test : " + err.message; throw err; }
   $("t-out").textContent = r.text + `\n\n— ${r.tokens} tokens · ${r.tok_per_s.toFixed(1)} tokens/s · prompt ${r.prompt_tok_per_s.toFixed(1)} tokens/s · latence totale ${r.latency_ms} ms`;
   $("s-toks").textContent = r.tok_per_s.toFixed(1);
   $("s-lat").textContent = r.latency_ms + " ms";
@@ -192,5 +205,12 @@ $("btn-quit").onclick = (e) => busy(e.target, async () => {
 });
 
 refreshState();
+refreshMesh(true);
 setInterval(refreshState, 3000);
+setInterval(() => refreshMesh(true), 10000);
 setInterval(() => { if (document.querySelector(".tab.active").dataset.tab === "engine") refreshLogs(); }, 4000);
+
+$("btn-lm-oneclick").addEventListener("click", async () => {
+  const cfg = `Base URL : ${$("lm-url").textContent}\nAPI key : meshgpu\nModèle : ${$("f-model") ? $("f-model").value.split(/[\\/]/).pop() : ""}`;
+  try { await navigator.clipboard.writeText(cfg); toast("Configuration LM Studio copiée"); } catch (e) { prompt("Copiez :", cfg); }
+});

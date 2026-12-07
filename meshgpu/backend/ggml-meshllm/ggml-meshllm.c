@@ -45,6 +45,7 @@ static void * dl_sym(dl_handle_t h, const char * s) { return dlsym(h, s); }
 // ---------------------------------------------------------------- logging / env
 
 static int g_log = -1;
+static int g_local_diag = 0; // MESHLLM_MODE=local: explicit CPU diagnostic mode, never a fallback
 
 static void mlog(const char * fmt, ...) {
     if (g_log < 0) {
@@ -52,6 +53,7 @@ static void mlog(const char * fmt, ...) {
         g_log = v ? atoi(v) : 1;
     }
     if (g_log <= 0) return;
+    if (g_local_diag) fprintf(stderr, "\x1b[31m[meshllm][MODE DIAGNOSTIC LOCAL - CALCUL SUR LE PC]\x1b[0m ");
     va_list ap;
     va_start(ap, fmt);
     fprintf(stderr, "[meshllm] ");
@@ -114,7 +116,15 @@ static ggml_backend_reg_t load_sibling(const char * stem) {
     }
     if (!h) { mlog("cannot load %s%s%s (next to ggml-base or ggml-meshllm)", DL_PREFIX, stem, DL_SUFFIX); return NULL; }
     ggml_backend_init_t init = (ggml_backend_init_t) dl_sym(h, "ggml_backend_init");
-    if (!init) { mlog("%s has no ggml_backend_init", path); return NULL; }
+    if (!init) {
+        // non-DL builds (LM Studio runtime) only export ggml_backend_<name>_reg, e.g. ggml_backend_cpu_reg
+        char reg_sym[128];
+        const char * dash = strchr(stem, '-');
+        snprintf(reg_sym, sizeof(reg_sym), "ggml_backend_%s_reg", dash ? dash + 1 : stem);
+        init = (ggml_backend_init_t) dl_sym(h, reg_sym);
+        if (init) mlog("%s: using %s (library built without GGML_BACKEND_DL)", path, reg_sym);
+    }
+    if (!init) { mlog("%s has neither ggml_backend_init nor ggml_backend_<name>_reg", path); return NULL; }
     mlog("loaded %s", path);
     return init();
 }
@@ -164,10 +174,14 @@ static void cfg_init(void) {
     const char * n = getenv("MESHLLM_DEVICE_NAME");
     const char * e = getenv("MESHLLM_ENDPOINT");
     const char * v = getenv("MESHLLM_VRAM_GB");
+    const char * m = getenv("MESHLLM_MODE");
+    g_local_diag = m && strcmp(m, "local") == 0;
     snprintf(g_cfg.device_name, sizeof(g_cfg.device_name), "%s", n && *n ? n : "MeshLLM0");
     snprintf(g_cfg.endpoint, sizeof(g_cfg.endpoint), "%s", e ? e : "");
     g_cfg.vram = v ? (size_t) (atof(v) * 1024.0 * 1024.0 * 1024.0) : 0;
-    if (!g_cfg.vram && !g_cfg.endpoint[0]) g_cfg.vram = (size_t) 8 << 30;
+    if (g_local_diag) g_cfg.endpoint[0] = 0;
+    if (!g_cfg.vram && g_local_diag) g_cfg.vram = (size_t) 8 << 30;
+    if (!g_local_diag && !g_cfg.endpoint[0]) mlog("ERROR: MESHLLM_ENDPOINT not set and MESHLLM_MODE!=local: MeshLLM0 has no node and will refuse to allocate or compute");
     snprintf(g_cfg.description, sizeof(g_cfg.description), "mesh-llm virtual GPU (%s)",
              g_cfg.endpoint[0] ? g_cfg.endpoint : "local delegation");
 }
@@ -177,27 +191,58 @@ static void cfg_init(void) {
 static ggml_backend_dev_t g_remote_dev = NULL;
 static int g_remote_tried = 0;
 
-static ggml_backend_dev_t remote_dev(void) {
-    if (g_remote_dev || g_remote_tried) return g_remote_dev;
-    g_remote_tried = 1;
+// Transport: how MeshLLM0 reaches the node's memory/executor. Swapping the route (5.1 a/b/c)
+// only adds an entry here; buffers, graph_compute and the device stay untouched.
+typedef struct {
+    const char * name;
+    ggml_backend_dev_t (*open)(const char * endpoint); // NULL on failure, never a local device
+} meshllm_transport;
+
+// 5.1(b): ggml-rpc protocol of the same llama.cpp commit, carried by the authenticated TLS 1.3
+// MeshGPU tunnel (endpoint = local tunnel port); hashed set_tensor gives the weight cache.
+static ggml_backend_dev_t transport_rpc_tunnel_open(const char * endpoint) {
     ggml_backend_reg_t rpc = load_sibling("ggml-rpc");
     if (!rpc) { mlog("remote mode: stage transport library (ggml-rpc) unavailable"); return NULL; }
     typedef ggml_backend_reg_t (*add_server_fn)(const char *);
     add_server_fn add = (add_server_fn) ggml_backend_reg_get_proc_address(rpc, "ggml_backend_rpc_add_server");
     if (!add) { mlog("remote mode: ggml_backend_rpc_add_server missing"); return NULL; }
+    ggml_backend_reg_t srv = add(endpoint);
+    return (srv && ggml_backend_reg_dev_count(srv) > 0) ? ggml_backend_reg_dev_get(srv, 0) : NULL;
+}
+
+// 5.1(a): skippy-stage/2 cannot host private ggml buffers (see docs/choix-techniques.md); explicit failure.
+static ggml_backend_dev_t transport_skippy_open(const char * endpoint) {
+    (void) endpoint;
+    mlog("FATAL: transport skippy-stage/2 not available: mesh-llm stages only load hf:// packages");
+    return NULL;
+}
+
+static const meshllm_transport g_transports[] = {
+    { "rpc-tunnel", transport_rpc_tunnel_open },
+    { "skippy",     transport_skippy_open },
+};
+
+static ggml_backend_dev_t remote_dev(void) {
+    if (g_remote_dev || g_remote_tried) return g_remote_dev;
+    g_remote_tried = 1;
+    const char * want = getenv("MESHLLM_TRANSPORT");
+    if (!want || !*want) want = "rpc-tunnel";
+    const meshllm_transport * t = NULL;
+    for (size_t i = 0; i < sizeof(g_transports) / sizeof(g_transports[0]); i++)
+        if (strcmp(g_transports[i].name, want) == 0) t = &g_transports[i];
+    if (!t) { mlog("FATAL: unknown MESHLLM_TRANSPORT=%s", want); return NULL; }
     double t0 = now_ms();
-    ggml_backend_reg_t srv = add(g_cfg.endpoint);
-    if (!srv || ggml_backend_reg_dev_count(srv) == 0) {
-        mlog("remote mode: stage worker %s unreachable", g_cfg.endpoint);
+    g_remote_dev = t->open(g_cfg.endpoint);
+    if (!g_remote_dev) {
+        mlog("FATAL: node executor %s unreachable via %s (tunnel down or node offline); no local fallback", g_cfg.endpoint, t->name);
         return NULL;
     }
-    g_remote_dev = ggml_backend_reg_dev_get(srv, 0);
-    mlog("remote mode: connected to stage worker %s (%s) in %.1f ms", g_cfg.endpoint,
-         ggml_backend_dev_description(g_remote_dev), now_ms() - t0);
+    mlog("remote mode: connected to stage worker %s (%s) via %s in %.1f ms", g_cfg.endpoint,
+         ggml_backend_dev_description(g_remote_dev), t->name, now_ms() - t0);
     return g_remote_dev;
 }
 
-static int is_remote(void) { return g_cfg.endpoint[0] != 0; }
+static int is_remote(void) { return !g_local_diag; }
 
 // ---------------------------------------------------------------- local buffer
 
@@ -457,8 +502,8 @@ static const char * dev_desc(ggml_backend_dev_t d) { (void) d; return g_cfg.desc
 
 static void dev_memory(ggml_backend_dev_t d, size_t * free_b, size_t * total) {
     (void) d;
-    if (g_cfg.vram) { *total = g_cfg.vram; *free_b = g_cfg.vram > g_alloc_total ? g_cfg.vram - g_alloc_total : 0; return; }
-    ggml_backend_dev_t r = remote_dev();
+    if (g_cfg.vram && (g_local_diag || getenv("MESHLLM_VRAM_GB"))) { *total = g_cfg.vram; *free_b = g_cfg.vram > g_alloc_total ? g_cfg.vram - g_alloc_total : 0; return; }
+    ggml_backend_dev_t r = remote_dev(); // remote: VRAM announced = node free memory unless overridden
     if (r) { ggml_backend_dev_memory(r, free_b, total); return; }
     *free_b = *total = 0;
 }
@@ -488,7 +533,11 @@ static ggml_backend_t dev_init(ggml_backend_dev_t d, const char * params) {
         ggml_backend_dev_t cpu = cpu_dev();
         if (cpu) inner = ggml_backend_dev_init(cpu, NULL);
     }
-    if (!inner) { mlog("backend init failed"); return NULL; }
+    if (!inner) {
+        mlog("FATAL: MeshLLM0 node %s unreachable or not configured; no local fallback (set MESHLLM_MODE=local only for diagnostics)",
+             g_cfg.endpoint[0] ? g_cfg.endpoint : "(none)");
+        return NULL;
+    }
     struct mback_ctx * c = (struct mback_ctx *) calloc(1, sizeof(*c));
     c->inner = inner;
     c->layer_lo = c->layer_hi = -1;

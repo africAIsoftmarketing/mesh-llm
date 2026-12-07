@@ -16,14 +16,14 @@ trap cleanup EXIT
 same() { cmp -s "$1" "$2" && echo "IDENTIQUE" || echo "ECART"; }
 
 export GGML_BACKEND_PATH="$BIN/libggml-meshllm.so" MESHLLM_LOG=1
-echo "== A1 listing";  MESHLLM_VRAM_GB=4 ./llama-server --list-devices 2>&1 | grep -A2 Available | tee "$OUT/A1.txt"
+echo "== A1 listing";  MESHLLM_MODE=local MESHLLM_VRAM_GB=4 ./llama-server --list-devices 2>&1 | grep -A2 Available | tee "$OUT/A1.txt"
 env -u GGML_BACKEND_PATH ./llama-completion "${GEN[@]}" -ngl 0 -dev none > "$OUT/cpu.out" 2>/dev/null
 echo "== A2 réponses identiques (-ngl 4 -dev MeshLLM0, local)"
-MESHLLM_VRAM_GB=4 ./llama-completion "${GEN[@]}" -ngl 4 -dev MeshLLM0 > "$OUT/a2.out" 2> "$OUT/a2.err"; same "$OUT/cpu.out" "$OUT/a2.out"
+MESHLLM_MODE=local MESHLLM_VRAM_GB=4 ./llama-completion "${GEN[@]}" -ngl 4 -dev MeshLLM0 > "$OUT/a2.out" 2> "$OUT/a2.err"; same "$OUT/cpu.out" "$OUT/a2.out"
 echo "== A3 bloc contigu"; grep -m1 "graph_compute #1" "$OUT/a2.err"
 
 echo "== B étage distant via tunnel chiffré"
-env -u GGML_BACKEND_PATH ./ggml-rpc-server -H 127.0.0.1 -p 50152 -c > "$OUT/worker.log" 2>&1 & PIDS+=($!)
+rm -rf "$OUT/rpc-cache"; env -u GGML_BACKEND_PATH LLAMA_CACHE="$OUT/rpc-cache" ./ggml-rpc-server -H 127.0.0.1 -p 50152 -c > "$OUT/worker.log" 2>&1 & PIDS+=($!)
 head -c 24 /dev/urandom | base64 > "$OUT/token"
 "$APP" tunnel serve --listen 127.0.0.1:57443 --forward 127.0.0.1:50152 --token-file "$OUT/token" --cert-dir "$OUT/cert" > "$OUT/tunnel-node.log" 2>&1 & PIDS+=($!)
 sleep 2

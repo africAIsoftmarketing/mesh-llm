@@ -1,0 +1,13 @@
+== A1 listing
+Available devices:
+  MeshLLM0: mesh-llm virtual GPU (local delegation) (4096 MiB, 4096 MiB free)
+== A2 réponses identiques (-ngl 4 -dev MeshLLM0, local)
+IDENTIQUE
+== A3 bloc contigu
+[meshllm] graph_compute #1: 99 nodes, layers 26..29, input MeshLLM0#ffn_inp-26#0 [576 x 5] 11.2 KiB, output result_output 192.0 KiB, 2.88 ms (local)
+== B étage distant via tunnel chiffré
+run froid : IDENTIQUE —  connect session fermée : 1.18 MiB envoyés, 9.00 MiB reçus, 12.523s
+run chaud : IDENTIQUE —  connect session fermée : 1.18 MiB envoyés, 9.00 MiB reçus, 6.257s
+== B étage distant via tunnel chiffré
+run froid : IDENTIQUE —  connect session fermée : 39.96 MiB envoyés, 9.00 MiB reçus, 8.236s
+run chaud : IDENTIQUE —  connect session fermée : 1.18 MiB envoyés, 9.00 MiB reçus, 6.158s

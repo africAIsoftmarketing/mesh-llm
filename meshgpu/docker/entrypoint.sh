@@ -20,9 +20,22 @@ trap stop_all TERM INT
 
 bg() { "$@" & PIDS+=("$!"); }
 
+setup_mesh() {
+  if [[ "${MESHGPU_MODE:-remote}" == "local" ]]; then
+    export MESHLLM_MODE=local
+    echo -e "\e[31m[meshgpu] MODE DIAGNOSTIC LOCAL : les couches MeshLLM0 sont calculées sur le PC (ce n'est PAS l'e-GPU)\e[0m"
+  else
+    : "${NODE_ADDR:?NODE_ADDR requis en mode nœud}"
+    bg meshgpu tunnel connect --listen "127.0.0.1:${STAGE_LOCAL_PORT:-50052}" --remote "$NODE_ADDR"
+    export MESHLLM_ENDPOINT="127.0.0.1:${STAGE_LOCAL_PORT:-50052}"
+    sleep 1
+  fi
+}
+
 case "${1:-serve}" in
   list-devices)
-    exec ./llama-server --list-devices
+    setup_mesh
+    rc=0; ./llama-server --list-devices || rc=$?; stop_all; exit $rc
     ;;
   worker)
     : "${MESHGPU_TUNNEL_TOKEN:?MESHGPU_TUNNEL_TOKEN requis}"
@@ -33,12 +46,7 @@ case "${1:-serve}" in
     ;;
   serve)
     : "${MODEL:?MODEL (chemin du GGUF dans /models) requis}"
-    if [[ "${MESHGPU_MODE:-local}" == "remote" ]]; then
-      : "${NODE_ADDR:?NODE_ADDR requis en mode nœud}"
-      bg meshgpu tunnel connect --listen "127.0.0.1:${STAGE_LOCAL_PORT:-50052}" --remote "$NODE_ADDR"
-      export MESHLLM_ENDPOINT="127.0.0.1:${STAGE_LOCAL_PORT:-50052}"
-      sleep 1
-    fi
+    setup_mesh
     if [[ "${MESHLLM_VRAM_GB:-0}" == "0" ]]; then unset MESHLLM_VRAM_GB; fi
     if [[ -n "${MESH_JOIN:-}" ]]; then
       printf '%s' "$MESH_JOIN" > "${HOME}/mesh.invite"; chmod 600 "${HOME}/mesh.invite"

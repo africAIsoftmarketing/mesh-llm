@@ -54,7 +54,10 @@ L'image par défaut est `ghcr.io/meshgpu/meshgpu:cuda12-b12600` ; si vous publie
 - **Journal** : journal de l'application et du conteneur.
 - **Quitter** arrête le conteneur et tous ses processus. Fermer la console fait de même.
 
-## 6. Phase B : exécuter les couches de MeshLLM0 sur un nœud
+## 6. Exécuter les couches de MeshLLM0 sur un nœud (e-GPU)
+**Voie automatique (recommandée)** : `MeshGPU.exe deploy-node` pousse l'exécuteur comme plugin owner-control sur votre nœud — voir `docs/PREMIER-LANCEMENT.md` §2.
+**Voie de secours (manuelle)** ci-dessous.
+
 État actuel (voir `docs/FAISABILITE-PHASE-B.md`) : un nœud mesh-llm standard ne sait pas encore exécuter un bloc
 de couches pour un client externe. MeshGPU fournit un **worker d'étage** (llama.cpp b12600, même commit que le PC)
 joint par un tunnel TLS 1.3 à certificat épinglé. Sur le nœud (une fois, ou via un plugin `owner-control`) :
@@ -63,7 +66,7 @@ docker run -d --name meshgpu-worker --gpus all -p 7443:7443 -e MESHGPU_TUNNEL_TO
   ghcr.io/<vous>/meshgpu:cuda12-b12600 worker
 docker logs meshgpu-worker | grep empreinte     # copiez l'empreinte
 ```
-Puis dans l'onglet 2 : mode **Phase B**, adresse `nœud:7443`, empreinte, secret. Seul le port 7443 est exposé ;
+Puis dans l'onglet 2 : mode **e-GPU**, adresse `nœud:7443`, empreinte, secret. Seul le port 7443 est exposé ;
 le serveur d'étage écoute sur 127.0.0.1 dans le conteneur. Les poids du bloc ne sont envoyés qu'une fois
 (cache par empreinte côté nœud) et le cache KV de ces couches reste sur le nœud.
 

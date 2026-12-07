@@ -22,6 +22,12 @@
   </div>
 </header>
 
+<div class="limits" data-testid="known-limits-banner">
+  <b>Limites connues :</b> exécuteur du nœud = ggml-rpc (même commit) déployé par <code>MeshGPU.exe deploy-node</code>
+  via owner-control/apply-config (voie 5.1 b), joint par le tunnel TLS MeshGPU ; l'injection native dans LM Studio
+  n'est pas garantie — voie par défaut : conteneur + plugin OpenAI. Rien de cela n'est prouvé avant vos tests
+  (<code>tests/run-pc.ps1</code>). Voir docs/choix-techniques.md.
+</div>
 <nav class="tabs" data-testid="main-tabs">
   <button class="tab active" data-tab="prereq" data-testid="tab-prereq">1 · Prérequis</button>
   <button class="tab" data-tab="config" data-testid="tab-config">2 · Modèle &amp; répartition</button>
@@ -48,17 +54,18 @@
       <label class="chk"><input type="checkbox" id="d-cuda" data-testid="device-cuda0-checkbox"> CUDA0 — carte NVIDIA locale</label>
       <label class="chk"><input type="checkbox" id="d-mesh" data-testid="device-meshllm0-checkbox"> MeshLLM0 — GPU virtuel mesh-llm</label>
       <span class="mono small" id="dev-preview" data-testid="device-preview"></span>
+      <b class="diag" id="diag-warn" data-testid="local-diagnostic-warning">MODE DIAGNOSTIC LOCAL : MeshLLM0 calcule sur le PC</b>
     </fieldset>
     <label><span>Couches déportées (<code>-ngl</code>)</span><input id="f-ngl" type="number" min="0" data-testid="ngl-input"></label>
     <label><span>Répartition (<code>-ts</code>, ex. 3,1)</span><input id="f-ts" data-testid="tensor-split-input" placeholder="auto"></label>
     <label><span>Contexte (tokens)</span><input id="f-ctx" type="number" min="256" data-testid="ctx-input"></label>
     <label><span>VRAM annoncée par MeshLLM0 (Go)</span><input id="f-vram" type="number" step="0.5" min="0" data-testid="mesh-vram-input"></label>
     <label><span>Exécution des couches MeshLLM0</span><select id="f-mode" data-testid="mode-select">
-        <option value="local">Phase A — calcul local (validation)</option>
-        <option value="remote">Phase B — étage sur le nœud (tunnel chiffré)</option>
+        <option value="remote">e-GPU — couches calculées sur le nœud (tunnel chiffré)</option>
+        <option value="local">DIAGNOSTIC LOCAL — calcul sur le PC (ce n'est pas l'e-GPU)</option>
       </select>
     </label>
-    <label class="chk"><input type="checkbox" id="f-gpu" data-testid="use-gpu-checkbox"> Donner la carte NVIDIA au conteneur (<code>--gpus all</code>)</label>
+    <label class="chk"><input type="checkbox" id="f-gpu" data-testid="use-gpu-checkbox"><span>Donner la carte NVIDIA au conteneur (<code>--gpus all</code>)</span></label>
     <div class="remote wide" id="remote-box">
       <label><span>Nœud (hôte:port)</span><input id="f-node" data-testid="node-addr-input" placeholder="noeud.exemple:7443"></label>
       <label><span>Empreinte du certificat du nœud</span><input id="f-pin" class="mono" data-testid="node-pin-input"></label>
@@ -92,6 +99,7 @@
     <div class="stat"><span>Couches déportées</span><b id="s-offload" data-testid="offloaded-layers">—</b></div>
     <div class="stat"><span>Tokens/s (génération)</span><b id="s-toks" data-testid="tokens-per-second">—</b></div>
     <div class="stat"><span>Latence dernier test</span><b id="s-lat" data-testid="test-latency">—</b></div>
+    <div class="stat"><span>Plafond théorique (1 RTT/token)</span><b id="s-ceil" data-testid="throughput-ceiling">—</b></div>
     <div class="stat"><span>Exécution MeshLLM0</span><b id="s-mode" data-testid="mesh-exec-mode">—</b></div>
   </div>
   <div class="mono small" id="s-buffers" data-testid="device-buffers"></div>
@@ -114,6 +122,9 @@
 <section class="panel" id="tab-lmstudio">
   <div class="head"><h2>LM Studio</h2></div>
   <h3>Voie A — plugin « OpenAI-compatible endpoint » (recommandée)</h3>
+  <p><button id="btn-lm-oneclick" data-testid="lmstudio-oneclick-button">Configuration en un clic</button>
+    <span class="small">copie l'URL, la clé et le modèle à coller dans les réglages du plugin (LM Studio n'expose pas
+    de fichier de réglages du plugin modifiable de l'extérieur).</span></p>
   <ol class="steps">
     <li>Dans LM Studio, ouvrez <b>Discover › Plugins</b> et installez le plugin d'endpoint compatible OpenAI.</li>
     <li>Adresse de base : <code id="lm-url" data-testid="lmstudio-base-url"></code> <button class="ghost small" id="btn-copy-url" data-testid="copy-base-url-button">Copier</button></li>

@@ -41,6 +41,9 @@ func lmstudioBackendsDir() string {
 
 func findRuntimes() []string {
 	m, _ := filepath.Glob(filepath.Join(lmstudioBackendsDir(), "llama.cpp-win-*"))
+	h, _ := os.UserHomeDir()
+	old, _ := filepath.Glob(filepath.Join(h, ".cache", "lm-studio", "extensions", "backends", "llama.cpp-win-*"))
+	m = append(m, old...)
 	sort.Strings(m)
 	return m
 }
@@ -183,7 +186,24 @@ func diagnoseRuntime(dir string, extra []string) RuntimeDiag {
 	} else {
 		d.Findings = append(d.Findings, "ggml-base.dll absent : ce dossier n'est pas un runtime llama.cpp de LM Studio")
 	}
-	for _, n := range []string{"llm_engine.dll", "llama.dll", "ggml_llamacpp.dll", "llama-server.exe"} {
+	if reg, ok := byName["ggml_llamacpp.dll"]; ok && len(reg.KeyExports) > 0 {
+		static := false
+		for _, l := range reg.ImportDLLs {
+			if strings.EqualFold(l, "ggml-cpu.dll") || strings.EqualFold(l, "ggml-cuda.dll") {
+				static = true
+			}
+		}
+		if static {
+			d.Findings = append(d.Findings, "ggml_llamacpp.dll = registre ggml (ggml.dll renommé), CPU/CUDA liés statiquement : llama.dll n'appelle ggml_backend_load_all que si aucun backend n'est enregistré, donc LM Studio IGNORE GGML_BACKEND_PATH ; llama-server.exe l'honore. Le shim MeshGPU (ggml_llamacpp.dll de remplacement) est nécessaire.")
+		}
+	}
+	if _, ok := byName["ggml_llamacpp_orig.dll"]; ok {
+		d.Findings = append(d.Findings, "shim MeshGPU installé (ggml_llamacpp_orig.dll présent)")
+	}
+	if cpu, ok := byName["ggml-cpu.dll"]; ok {
+		d.Findings = append(d.Findings, fmt.Sprintf("ggml-cpu.dll exporte ggml_backend_init : %v (sinon MeshLLM0 utilise ggml_backend_cpu_reg)", contains(cpu.KeyExports, "ggml_backend_init")))
+	}
+	for _, n := range []string{"llm_engine.dll", "llama.dll", "llama-common.dll", "llama-server.exe"} {
 		i, ok := byName[n]
 		if !ok {
 			continue
@@ -191,7 +211,7 @@ func diagnoseRuntime(dir string, extra []string) RuntimeDiag {
 		calls := "n'importe pas ggml_backend_load_all"
 		for _, s := range i.KeyImports {
 			if strings.HasPrefix(s, "ggml_backend_load_all") {
-				calls = "importe " + s + " (GGML_BACKEND_PATH sera honoré)"
+				calls = "importe " + s
 			}
 		}
 		d.Findings = append(d.Findings, fmt.Sprintf("%s %s ; imports clés : %v", n, calls, i.KeyImports))
@@ -241,4 +261,13 @@ func runDiagLMStudio(args []string) error {
 		fmt.Println(string(b))
 	}
 	return nil
+}
+
+func contains(l []string, v string) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

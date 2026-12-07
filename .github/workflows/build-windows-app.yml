@@ -1,0 +1,50 @@
+name: build-windows-app
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    paths: ["meshgpu/app/**", "meshgpu/installer/**", "meshgpu/tests/**", ".github/workflows/build-windows-app.yml"]
+jobs:
+  backend:
+    uses: ./.github/workflows/build-backend.yml
+  app:
+    needs: backend
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions
+        shell: pwsh
+        run: Get-Content meshgpu/versions.env | ForEach-Object { $_ >> $env:GITHUB_ENV }
+      - uses: actions/setup-go@v5
+        with: { go-version: "${{ env.GO_VERSION }}", cache-dependency-path: meshgpu/app/go.mod }
+      - uses: actions/download-artifact@v4
+        with: { name: backend-windows, path: payload }
+      - name: Unit tests + MeshGPU.exe (windows/amd64)
+        shell: pwsh
+        working-directory: meshgpu/app
+        run: |
+          go vet ./...
+          go test ./...
+          $env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags "-s -w -X main.version=${{ github.ref_name }}" -o ../../payload/MeshGPU.exe .
+      - name: Smoke - UI serves and quits
+        shell: pwsh
+        run: |
+          $p = Start-Process payload/MeshGPU.exe -ArgumentList "ui","--no-browser","--port","7600" -PassThru
+          Start-Sleep 3
+          if ($p.HasExited) { throw "MeshGPU.exe s'est arrêté" }
+          Stop-Process -Id $p.Id
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse meshgpu/tests, meshgpu/docs, meshgpu/docker-compose.yml payload/
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /DAppVersion="${{ github.ref_name }}" /DPayload="$PWD\payload" meshgpu/installer/meshgpu.iss
+          if (-not (Test-Path meshgpu/installer/Output/MeshGPU-Setup.exe)) { throw "installateur absent" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshgpu-windows-app
+          path: |
+            meshgpu/installer/Output/MeshGPU-Setup.exe
+            payload/MeshGPU.exe

@@ -201,8 +201,11 @@ func (a *app) apiState(*http.Request) (any, error) {
 	checks, checking := a.checks, a.checking
 	a.mu.Unlock()
 	st := containerState()
+	// secrets are write-only: the page only learns whether they are set
+	tokenSet, joinSet := cfg.NodeToken != "", cfg.MeshJoin != ""
+	cfg.NodeToken, cfg.MeshJoin = "", ""
 	return map[string]any{
-		"version": version, "config": cfg, "container": st, "engine_ready": st == "running" && engineHealth(cfg),
+		"version": version, "config": cfg, "node_token_set": tokenSet, "mesh_join_set": joinSet, "container": st, "engine_ready": st == "running" && engineHealth(cfg),
 		"checks": checks, "checking": checking, "journal": j, "windows": isWindows,
 		"api_url":    fmt.Sprintf("http://127.0.0.1:%d/v1", cfg.APIPort),
 		"ollama_url": fmt.Sprintf("http://127.0.0.1:%d", cfg.OllamaPort),
@@ -218,12 +221,32 @@ func (a *app) apiConfig(r *http.Request) (any, error) {
 		return nil, errors.New("mode inconnu")
 	}
 	a.mu.Lock()
+	if c.NodeToken == "" {
+		c.NodeToken = a.cfg.NodeToken
+	}
+	if c.MeshJoin == "" {
+		c.MeshJoin = a.cfg.MeshJoin
+	}
+	a.mu.Unlock()
+	if c.Mode == "remote" {
+		if c.NodeAddr == "" || !strings.Contains(c.NodeAddr, ":") {
+			return nil, errors.New("mode nœud : adresse attendue sous la forme hôte:port")
+		}
+		if p := strings.ReplaceAll(c.NodePin, ":", ""); len(p) != 64 {
+			return nil, errors.New("mode nœud : l'empreinte du certificat doit compter 64 caractères hexadécimaux")
+		}
+		if len(c.NodeToken) < 16 {
+			return nil, errors.New("mode nœud : le secret partagé doit compter au moins 16 caractères")
+		}
+	}
+	a.mu.Lock()
 	a.cfg = c
 	a.mu.Unlock()
 	if err := saveConfig(c); err != nil {
 		return nil, err
 	}
 	a.logf("configuration enregistrée (périphériques %s, -ngl %d, mode %s)", c.Devices, c.NGL, c.Mode)
+	c.NodeToken, c.MeshJoin = "", ""
 	return c, nil
 }
 
@@ -346,7 +369,8 @@ func installDir() string {
 
 func installedDLL() string { return filepath.Join(installDir(), "ggml-meshllm.dll") }
 
-// apiNative enables/disables native injection into LM Studio (sets user environment variables).
+// apiNative enables/disables native injection into LM Studio: user environment variables plus the
+// registry shim (LM Studio's engine never calls ggml_backend_load_all, so GGML_BACKEND_PATH alone is ignored).
 func (a *app) apiNative(r *http.Request) (any, error) {
 	var in struct{ Enable bool }
 	if err := decode(r, &in); err != nil {
@@ -356,6 +380,7 @@ func (a *app) apiNative(r *http.Request) (any, error) {
 		return nil, errors.New("injection native : Windows uniquement")
 	}
 	cfg := a.snapshot()
+	var done []string
 	if in.Enable {
 		if err := extractPayload(); err != nil {
 			return nil, err
@@ -365,14 +390,40 @@ func (a *app) apiNative(r *http.Request) (any, error) {
 				return nil, fmt.Errorf("setx %s : %v %s", k, err, out)
 			}
 		}
-		a.logf("injection native activée : redémarrez LM Studio")
+		shim := filepath.Join(installDir(), "ggml_llamacpp_shim.dll")
+		for _, rt := range findRuntimes() {
+			reg, orig := filepath.Join(rt, "ggml_llamacpp.dll"), filepath.Join(rt, "ggml_llamacpp_orig.dll")
+			if _, err := os.Stat(shim); err != nil {
+				break
+			}
+			if _, err := os.Stat(orig); err != nil {
+				if err := os.Rename(reg, orig); err != nil {
+					return nil, fmt.Errorf("%s : %v (fermez LM Studio)", rt, err)
+				}
+			}
+			b, _ := os.ReadFile(shim)
+			if err := os.WriteFile(reg, b, 0o644); err != nil {
+				return nil, err
+			}
+			done = append(done, filepath.Base(rt))
+		}
+		a.logf("injection native activée (%d runtime(s) adaptés) : redémarrez LM Studio", len(done))
 	} else {
 		for _, k := range []string{"GGML_BACKEND_PATH", "MESHLLM_VRAM_GB", "MESHLLM_LOG"} {
 			_, _ = run(20*time.Second, "reg", "delete", `HKCU\Environment`, "/v", k, "/f")
 		}
-		a.logf("injection native désactivée : redémarrez LM Studio")
+		for _, rt := range findRuntimes() {
+			orig := filepath.Join(rt, "ggml_llamacpp_orig.dll")
+			if _, err := os.Stat(orig); err == nil {
+				if err := os.Rename(orig, filepath.Join(rt, "ggml_llamacpp.dll")); err != nil {
+					return nil, fmt.Errorf("%s : %v (fermez LM Studio)", rt, err)
+				}
+				done = append(done, filepath.Base(rt))
+			}
+		}
+		a.logf("injection native désactivée (%d runtime(s) restaurés) : redémarrez LM Studio", len(done))
 	}
-	return map[string]bool{"enabled": in.Enable}, nil
+	return map[string]any{"enabled": in.Enable, "runtimes": done}, nil
 }
 
 func extractPayload() error {

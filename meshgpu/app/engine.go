@@ -81,7 +81,7 @@ func containerLogs(n int) string {
 }
 
 func listDevices(c Config) (string, error) {
-	a := []string{"run", "--rm", "-e", "MESHLLM_VRAM_GB=" + strconv.FormatFloat(c.MeshVRAMGB, 'f', -1, 64)}
+	a := []string{"run", "--rm", "-e", "MESHLLM_VRAM_GB=" + strconv.FormatFloat(c.MeshVRAMGB, 'f', -1, 64), "-e", "MESHGPU_MODE=" + c.Mode}
 	if c.UseGPU {
 		a = append(a, "--gpus", "all")
 	}
@@ -191,7 +191,7 @@ func engineTest(c Config, prompt string) (TestResult, error) {
 	cl := &http.Client{Timeout: 5 * time.Minute}
 	resp, err := cl.Post(fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", c.APIPort), "application/json", bytes.NewReader(body))
 	if err != nil {
-		return TestResult{}, err
+		return TestResult{}, fmt.Errorf("le moteur ne répond pas sur le port %d : démarrez-le ou attendez la fin du chargement du modèle", c.APIPort)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
@@ -219,7 +219,7 @@ func engineTest(c Config, prompt string) (TestResult, error) {
 func meshStatus(c Config) (json.RawMessage, error) {
 	resp, err := httpc.Get(fmt.Sprintf("http://127.0.0.1:%d/api/status", c.ConsolePort))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("console mesh-llm injoignable sur le port %d (moteur arrêté ou aucun jeton d'invitation)", c.ConsolePort)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

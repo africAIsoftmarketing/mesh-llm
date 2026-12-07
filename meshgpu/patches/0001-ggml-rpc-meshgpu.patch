@@ -1,0 +1,27 @@
+diff --git a/ggml/src/ggml-rpc/ggml-rpc.cpp b/ggml/src/ggml-rpc/ggml-rpc.cpp
+index e4a84cb..199cbca 100644
+--- a/ggml/src/ggml-rpc/ggml-rpc.cpp
++++ b/ggml/src/ggml-rpc/ggml-rpc.cpp
+@@ -115,7 +115,7 @@ static const char * rpc_cmd_name(enum rpc_cmd cmd) {
+ }
+ 
+ // Try RPC_CMD_SET_TENSOR_HASH first when data size is larger than this threshold
+-const size_t HASH_THRESHOLD = 10 * 1024 * 1024;
++const size_t HASH_THRESHOLD = 256 * 1024; // meshgpu: cache every weight tensor >= 256 KiB
+ 
+ // Maximum number of graphs cached per device; client and server must use the same value
+ // so that both sides clear their caches at the same point in the message stream
+@@ -2269,6 +2269,13 @@ bool rpc_server::graph_compute(const std::vector<uint8_t> & input) {
+     ggml_status status = ggml_backend_graph_compute_async(backends[device], graph);
+     GGML_ASSERT(status == GGML_STATUS_SUCCESS && "Unsuccessful graph computations are not supported with RPC");
+     sg.graph = graph;
++    {   // MeshGPU: node-side evidence that MeshLLM0 sub-graphs run on this node's backend
++        static uint64_t n_graphs = 0;
++        if (++n_graphs <= 5 || n_graphs % 100 == 0) {
++            fprintf(stderr, "[meshgpu-node] graph_compute #%llu on %s: %d nodes\n", (unsigned long long) n_graphs,
++                    ggml_backend_name(backends[device]), graph->n_nodes);
++        }
++    }
+     LOG_DBG3("[%s] device: %u, graph build: %.3f ms\n", __func__, device, deserialize_ms.count());
+     return true;
+ }

@@ -125,6 +125,7 @@ func TestDockerRunArgs(t *testing.T) {
 		t.Fatal("modèle absent accepté")
 	}
 	c.ModelPath = filepath.Join("C:", "Modeles", "qwen.gguf")
+	c.Mode = "local"
 	a, err := dockerRunArgs(c)
 	if err != nil {
 		t.Fatal(err)
@@ -200,5 +201,17 @@ func TestGuard(t *testing.T) {
 		if w.Code != c.code {
 			t.Fatalf("%+v -> %d", c, w.Code)
 		}
+	}
+}
+
+func TestMergeExecutorPlugin(t *testing.T) {
+	cfg := map[string]any{"plugins": []any{map[string]any{"name": "other"}, map[string]any{"name": nodePluginName, "command": "old"}}}
+	out := mergeExecutorPlugin(cfg, map[string]any{"name": nodePluginName, "command": "/bin/sh"})["plugins"].([]any)
+	if len(out) != 2 || out[1].(map[string]any)["command"] != "/bin/sh" {
+		t.Fatalf("merge: %v", out)
+	}
+	s := nodeBootstrap("https://x/b.tgz", strings.Repeat("a", 64), "tok", 7443)
+	if !strings.Contains(s, "-H 127.0.0.1") || !strings.Contains(s, "sha256sum -c") {
+		t.Fatal("executor must bind loopback and verify bundle")
 	}
 }

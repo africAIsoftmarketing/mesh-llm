@@ -15,8 +15,8 @@ brutes sont dans `tests/proofs/`. Ce qui n'a pas pu être exécuté est marqué 
 | mesh-llm | binaire officiel **v0.80.0** aarch64 exécuté via la glibc 2.39 d'Ubuntu 24.04 (le binaire exige glibc ≥ 2.38) |
 
 **Conséquence** : aucun test Windows réel n'a pu être exécuté ici. Les tests Windows (MSVC, LM Studio)
-sont écrits dans `.github/workflows/meshgpu-windows.yml` et doivent être lancés sur `windows-latest`.
-L'image CUDA est construite par `.github/workflows/meshgpu-docker.yml` (non exécutée ici).
+sont écrits dans `.github/workflows/build-backend.yml` et doivent être lancés sur `windows-latest`.
+L'image CUDA est construite par `.github/workflows/build-image.yml` (non exécutée ici).
 
 llama.cpp : tag `b12600`, commit vérifié `29b52d398b294509746ec0a3f28948a3107c0213`,
 `GGML_BACKEND_API_VERSION 3`. Construction : `GGML_BACKEND_DL=ON BUILD_SHARED_LIBS=ON GGML_RPC=ON`, CPU.
