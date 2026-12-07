@@ -29,7 +29,11 @@ function NodeCmd($cmd) { if ($NodeSsh) { ssh -o BatchMode=yes $NodeSsh $cmd 2>&1
 function NodeVramUsedMiB { $s = NodeCmd "nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader,nounits"; W "nœud nvidia-smi: $s"; if ($s -match '(\d+),\s*(\d+)') { return @([int]$matches[1], [int]$matches[2]) }; return $null }
 function PcVramUsedMiB { $s = (nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>$null | Select-Object -First 1); if ($s) { [int]$s } else { -1 } }
 function PcRamUsedMiB { $o = Get-CimInstance Win32_OperatingSystem; [int](($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) / 1024) }
-$Envs = @("-e","MESHGPU_MODE=remote","-e","NODE_ADDR=$NodeAddr","-e","MESHGPU_TUNNEL_PIN=$Pin","-e","MESHGPU_TUNNEL_TOKEN=$Token","-e","MESHLLM_LOG=1")
+# the tunnel secret goes through a private env file outside the results folder: it never appears
+# in a command line nor in resultats-tests.zip (which you send back)
+$SecretEnv = Join-Path $env:TEMP ("meshgpu-test-" + [guid]::NewGuid().ToString("N") + ".env")
+[IO.File]::WriteAllText($SecretEnv, "MESHGPU_TUNNEL_TOKEN=$Token`n")
+$Envs = @("--env-file",$SecretEnv,"-e","MESHGPU_MODE=remote","-e","NODE_ADDR=$NodeAddr","-e","MESHGPU_TUNNEL_PIN=$Pin","-e","MESHLLM_LOG=1")
 $Api = "http://127.0.0.1:8080"
 function StartEngine($name, $devices, $model, $extra) {
   docker rm -f $name 2>$null | Out-Null
@@ -121,14 +125,20 @@ try { $c = Invoke-RestMethod -Method Post "$Api/v1/chat/completions" -ContentTyp
 try { $o = Invoke-RestMethod "http://127.0.0.1:11434/api/tags"; W "Ollama tags : $($o | ConvertTo-Json -Depth 4)" } catch { W "Ollama : $_" }
 $lm = Read-Host "Dans LM Studio (plugin OpenAI-compatible, URL http://127.0.0.1:8080/v1), envoyez 'Bonjour'. A-t-il répondu ? (o/n)"
 Verdict "T9" ($(if ($oa -and $lm -match '^o') {"OK"} else {"ECHEC"})) "client OpenAI=$oa LM Studio=$lm"
-SaveLogs "meshgpu-e1"; docker rm -f meshgpu-e1 | Out-Null
+# graceful stop: the tunnel prints its byte totals on SIGTERM (needed by T5)
+docker stop -t 30 meshgpu-e1 | Out-Null; SaveLogs "meshgpu-e1"; docker rm -f meshgpu-e1 | Out-Null
 
 Sec "5. Second chargement du même modèle : octets de poids envoyés ≈ 0"
 $ok2 = StartEngine "meshgpu-e2" "CUDA0,MeshLLM0" $Model ""
 try { Complete "Bonjour" 4 | Out-Null } catch {}
 docker stop -t 30 meshgpu-e2 | Out-Null; SaveLogs "meshgpu-e2"
-$t1 = [regex]::Matches((Get-Content (Join-Path $Out "meshgpu-e1.log") -Raw), "session fermée : ([\d.]+) MiB envoyés") | Select-Object -Last 1
-$t2 = [regex]::Matches((Get-Content (Join-Path $Out "meshgpu-e2.log") -Raw), "session fermée : ([\d.]+) MiB envoyés") | Select-Object -Last 1
+function TunnelSentMiB($log) {
+  $t = Get-Content (Join-Path $Out $log) -Raw
+  $m = [regex]::Matches($t, "\[tunnel\] total connect : ([\d.]+) MiB envoyés") | Select-Object -Last 1
+  if ($m) { return $m }
+  return [regex]::Matches($t, "session fermée : ([\d.]+) MiB envoyés") | Select-Object -Last 1
+}
+$t1 = TunnelSentMiB "meshgpu-e1.log"; $t2 = TunnelSentMiB "meshgpu-e2.log"
 if ($t1 -and $t2) { $a1 = [double]$t1.Groups[1].Value; $a2 = [double]$t2.Groups[1].Value; Verdict "T5" ($(if ($a2 -lt [math]::Max(64, 0.02 * $mshMiB)) {"OK"} else {"ECHEC"})) "1er chargement $a1 MiB envoyés, 2e $a2 MiB (activations incluses)" } else { Verdict "T5" "NON MESURE" "compteurs de session absents des journaux" }
 docker rm -f meshgpu-e2 2>$null | Out-Null
 
@@ -136,12 +146,12 @@ Sec "6. Nœud coupé pendant la génération : erreur claire, aucun repli local"
 $ok3 = StartEngine "meshgpu-e3" "CUDA0,MeshLLM0" $Model ""
 $gen = Start-Job -ArgumentList $Api { param($a) $b = @{ prompt = "Écris un très long texte."; n_predict = 2000; temperature = 0 } | ConvertTo-Json; try { Invoke-RestMethod -Method Post "$a/completion" -Body $b -ContentType "application/json" -TimeoutSec 600 } catch { "ERREUR: $_" } }
 Start-Sleep 8
-$tp = (docker exec meshgpu-e3 sh -c "pgrep -f 'meshgpu tunnel connect'" 2>$null | Select-Object -First 1)
+$tp = (docker exec meshgpu-e3 cat /tmp/meshgpu-tunnel.pid 2>$null | Select-Object -First 1)
 W "coupure du tunnel (PID $tp) - simule la perte du nœud"; docker exec meshgpu-e3 kill -9 $tp 2>&1 | Out-Null
 $res = $gen | Wait-Job -Timeout 300 | Receive-Job; W "résultat client : $res"
 Start-Sleep 5; SaveLogs "meshgpu-e3"
 $l3 = Get-Content (Join-Path $Out "meshgpu-e3.log") -Raw
-$clear = $l3 -match "unreachable|crashed|no local fallback|injoignable|Remote RPC server"
+$clear = $l3 -match "node lost|unreachable|crashed|no local fallback|injoignable|Remote RPC server"
 $fallback = $l3 -match "MODE DIAGNOSTIC LOCAL|local delegation"
 $after = $null; try { $after = Complete "Bonjour" 8 60 } catch { W "après coupure : $_" }
 Verdict "T6" ($(if ($clear -and -not $fallback -and -not $after) {"OK"} else {"ECHEC"})) "erreur explicite=$clear repli local=$fallback réponse après coupure=$([bool]$after)"
@@ -150,12 +160,14 @@ docker rm -f meshgpu-e3 2>$null | Out-Null
 Sec "10. Diagnostic d'injection native LM Studio (§5.3)"
 $exe = Join-Path $PSScriptRoot "..\MeshGPU.exe"; $dll = Join-Path $PSScriptRoot "..\ggml-meshllm.dll"
 if (Test-Path $exe) { Run "diag-lmstudio" { & $exe diag-lmstudio $LMStudioRuntime $dll } | Out-Null }
-if (Test-Path "$LMStudioRuntime\llama-server.exe") {
+if ((Test-Path "$LMStudioRuntime\llama-server.exe") -and (Test-Path $dll)) {
   $env:GGML_BACKEND_PATH = (Resolve-Path $dll).Path; $env:MESHLLM_MODE = "local"; $env:MESHLLM_LOG = "1"
   $o = Run "llama-server.exe LM Studio --list-devices avec GGML_BACKEND_PATH" { & "$LMStudioRuntime\llama-server.exe" --list-devices }
   Remove-Item env:GGML_BACKEND_PATH, env:MESHLLM_MODE
   Verdict "T10" ($(if ($o -match "MeshLLM0") {"CHARGEE"} else {"NON CHARGEE"})) "le runtime LM Studio $(if ($o -match 'MeshLLM0') {'charge'} else {'ne charge pas'}) la DLL via GGML_BACKEND_PATH (sinon : voie conteneur + plugin OpenAI)"
-} else { Verdict "T10" "NON MESURE" "runtime LM Studio 2.80.1 absent : $LMStudioRuntime" }
+} else { Verdict "T10" "NON MESURE" "runtime LM Studio 2.80.1 ($LMStudioRuntime) ou ggml-meshllm.dll ($dll) absent" }
+
+Remove-Item $SecretEnv -ErrorAction SilentlyContinue
 
 Sec "SYNTHESE"
 $Verdicts.GetEnumerator() | ForEach-Object { W ("{0} : {1}" -f $_.Key, $_.Value) }

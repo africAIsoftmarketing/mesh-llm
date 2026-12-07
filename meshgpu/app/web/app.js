@@ -100,6 +100,9 @@ async function refreshState() {
     const s = await api("/api/state");
     if (!cfg) {
       cfg = s.config; fillConfig(cfg);
+      $("dep-url").value = s.bundle_url || ""; $("dep-sha").value = s.bundle_sha || "";
+      $("dep-owner").textContent = s.owner_token_file || "";
+      $("dep-endpoint").value = cfg.mesh_node_id || ""; $("dep-addr").value = cfg.node_addr || "";
       $("f-token").placeholder = s.node_token_set ? "•••••• (enregistré, laisser vide pour conserver)" : "";
       $("f-join").placeholder = s.mesh_join_set ? "•••••• (enregistré, laisser vide pour conserver)" : "";
     }
@@ -132,6 +135,12 @@ async function refreshLogs() {
     if (s.last_eval_tok_s && $("s-toks").textContent === "—") $("s-toks").textContent = s.last_eval_tok_s;
     $("s-buffers").textContent = Object.entries(s.buffers).map(([k, v]) => `${k} : ${v}`).join("   ·   ");
     $("mesh-lines").textContent = (s.mesh_log_lines || []).join("\n");
+    $("s-wt").textContent = s.weights_offered_mib ? s.weights_offered_mib + " Mio" + (s.tunnel_up_mib ? ` (tunnel : ${s.tunnel_up_mib} Mio réellement envoyés)` : "") : "—";
+    $("s-act").textContent = s.act_up_kib ? `${s.act_up_kib} Kio / ${s.act_down_kib} Kio` : "—";
+    $("s-hs").textContent = s.handshake_ms ? s.handshake_ms + " ms" : "—";
+    // decode ceiling (docs/choix-techniques.md §5.4): ~1 round trip per token; RTT ~ handshake when the mesh gives none
+    if (s.handshake_ms && $("s-ceil").textContent === "—") $("s-ceil").textContent = "≈ " + (1000 / Math.max(0.5, +s.handshake_ms)).toFixed(0) + " t/s max (RTT ≈ poignée de main)";
+    $("s-fatal").classList.toggle("on", !!s.fatal); $("s-fatal").textContent = s.fatal || "";
   } catch (e) { /* container not running */ }
 }
 
@@ -194,7 +203,8 @@ $("btn-diag").onclick = (e) => busy(e.target, async () => {
   const add = (t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); };
   if (!r.runtimes || !r.runtimes.length) add("Aucun runtime llama.cpp trouvé dans " + r.backends_dir);
   (r.runtimes || []).forEach((d) => { add("Runtime : " + d.dir); d.findings.forEach(add); });
-  add("Injection native active dans cette session : " + (r.native_enabled ? "oui" : "non"));
+  add("Injection native : " + (r.native_enabled ? "activée" : "désactivée") + " ; tunnel hôte vers le nœud : " + (r.host_tunnel ? "ouvert" : "fermé") +
+      (r.native_enabled ? " (gardez MeshGPU ouvert tant que LM Studio utilise MeshLLM0)" : ""));
 });
 $("btn-native-on").onclick = (e) => busy(e.target, async () => { await api("/api/lmstudio/native", { Enable: true }); toast("Injection activée : redémarrez LM Studio"); });
 $("btn-native-off").onclick = (e) => busy(e.target, async () => { await api("/api/lmstudio/native", { Enable: false }); toast("Injection désactivée"); });
@@ -216,4 +226,23 @@ const timers = [
 $("btn-lm-oneclick").addEventListener("click", async () => {
   const cfg = `Base URL : ${$("lm-url").textContent}\nAPI key : meshgpu\nModèle : ${$("f-model") ? $("f-model").value.split(/[\\/]/).pop() : ""}`;
   try { await navigator.clipboard.writeText(cfg); toast("Configuration LM Studio copiée"); } catch (e) { prompt("Copiez :", cfg); }
+});
+
+function deployInput(dry) {
+  return { console: $("dep-console").value.trim(), endpoint: $("dep-endpoint").value.trim(), node_addr: $("dep-addr").value.trim(),
+    bundle_url: $("dep-url").value.trim(), sha256: $("dep-sha").value.trim(), dry_run: dry };
+}
+$("btn-deploy-dry").onclick = (e) => busy(e.target, async () => {
+  const r = await api("/api/deploy", deployInput(true));
+  $("dep-out").textContent = "Aperçu (secret et clé privée masqués) — empreinte : " + r.pin + "\n\n" + r.request;
+});
+$("btn-deploy").onclick = (e) => busy(e.target, async () => {
+  $("dep-out").textContent = "Déploiement en cours…";
+  let r;
+  try { r = await api("/api/deploy", deployInput(false)); }
+  catch (err) { $("dep-out").textContent = "Échec : " + err.message; throw err; }
+  $("dep-out").textContent = `Plugin poussé (révision ${r.revision}). Empreinte du nœud : ${r.pin}\n` +
+    "Configuration MeshGPU mise à jour (mode nœud). Au premier démarrage, le nœud télécharge le paquet ; suivez tests/run-node.sh.";
+  cfg = null; refreshState();
+  toast("Exécuteur déployé");
 });

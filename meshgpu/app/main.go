@@ -6,7 +6,10 @@ import (
 	"os"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
+
+// defaultImage is set at build time to ghcr.io/<owner>/meshgpu:<version> (build-windows-app.yml).
+var defaultImage = "ghcr.io/meshgpu/meshgpu:cuda12-b12600"
 
 func usage() {
 	fmt.Fprintf(os.Stderr, `MeshGPU %s
@@ -18,7 +21,11 @@ Utilisation :
   meshgpu tunnel serve   --listen :7443 --forward 127.0.0.1:50052 --token-file F
   meshgpu tunnel connect --listen 127.0.0.1:50052 --remote HOTE:7443 --token-file F --pin EMPREINTE
   meshgpu ollama --listen :11434 --upstream http://127.0.0.1:8080
-  meshgpu diag-lmstudio [dossier-runtime]
+  meshgpu deploy-node --endpoint NOEUD [--node-addr HOTE:7443] [--bundle-url URL --sha256 SHA]
+                               pousse l'exécuteur MeshGPU sur un nœud propriétaire (owner-control)
+  meshgpu node-plugin          côté nœud : plugin mesh-llm (lancé par mesh-llm, pas à la main)
+  meshgpu diag-lmstudio [dossier-runtime] [dll...]
+  meshgpu payload-check        vérifie que ggml-meshllm.dll est embarquée
   meshgpu version
 `, version)
 }
@@ -43,6 +50,10 @@ func main() {
 		err = runForward(args)
 	case "deploy-node":
 		err = runDeployNode(args)
+	case "node-plugin":
+		err = runNodePlugin(args)
+	case "payload-check":
+		err = payloadCheck()
 	case "diag-lmstudio":
 		err = runDiagLMStudio(args)
 	case "version", "--version":

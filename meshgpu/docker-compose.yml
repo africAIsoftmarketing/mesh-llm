@@ -2,12 +2,12 @@
 #   MODEL_DIR=C:/Modeles MODEL=mon-modele.gguf docker compose up -d
 services:
   meshgpu:
-    image: ${MESHGPU_IMAGE:-ghcr.io/meshgpu/meshgpu:cuda12-b12600}
+    image: ${MESHGPU_IMAGE:?image ghcr.io/<votre-compte>/meshgpu:<version>}
     build:
       context: .
       dockerfile: docker/Dockerfile
     container_name: meshgpu
-    restart: on-failure:3
+    # no restart policy: a lost node must stop the engine visibly (no silent retry)
     command: ["serve"]
     gpus: all
     ports:
@@ -27,4 +27,5 @@ services:
       NODE_ADDR: ${NODE_ADDR:-}
       MESHGPU_TUNNEL_PIN: ${MESHGPU_TUNNEL_PIN:-}
       MESHGPU_TUNNEL_TOKEN: ${MESHGPU_TUNNEL_TOKEN:-}
+      MESHLLM_CONNECT_TIMEOUT_S: ${MESHLLM_CONNECT_TIMEOUT_S:-20}
       MESH_JOIN: ${MESH_JOIN:-}

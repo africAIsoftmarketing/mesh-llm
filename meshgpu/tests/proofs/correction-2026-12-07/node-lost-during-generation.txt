@@ -1,0 +1,3 @@
+# Nœud coupé pendant la génération (après correction)
+[meshllm] FATAL: connection to the MeshLLM0 node lost during computation (127.0.0.1:50053). No local fallback: the engine stops. Connexion au noeud MeshLLM0 perdue : arret franc, aucun repli local.
+/home/claude/build/llama.cpp/ggml/src/ggml-rpc/ggml-rpc.cpp:696: Remote RPC server crashed or returned malformed response

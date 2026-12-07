@@ -24,13 +24,35 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
 type counters struct{ up, down atomic.Int64 }
+
+// totals over every session of this tunnel process: printed periodically and when it stops,
+// so a test can read the bytes really sent (weights not re-sent thanks to the node cache).
+var tunnelTotals counters
+
+func logTunnelTotals(tag string) {
+	log.Printf("[tunnel] total %s : %.2f MiB envoyés, %.2f MiB reçus", tag,
+		float64(tunnelTotals.up.Load())/1048576, float64(tunnelTotals.down.Load())/1048576)
+}
+
+// printTotalsOnExit logs the totals on SIGTERM/SIGINT, then exits.
+func printTotalsOnExit(tag string) {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ch
+		logTunnelTotals(tag)
+		os.Exit(0)
+	}()
+}
 
 func runTunnel(args []string) error {
 	if len(args) == 0 {
@@ -59,8 +81,10 @@ func runTunnel(args []string) error {
 	}
 	switch sub {
 	case "serve":
+		printTotalsOnExit("serve")
 		return tunnelServe(*listen, *forward, secret, *certDir)
 	case "connect":
+		printTotalsOnExit("connect")
 		return tunnelConnect(*listen, *remote, secret, *pin)
 	}
 	return fmt.Errorf("sous-commande inconnue %q", sub)
@@ -74,7 +98,31 @@ func loadOrCreateCert(dir string) (tls.Certificate, string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return tls.Certificate{}, "", err
 	}
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	certPEM, keyPEM, err := newNodeCert()
+	if err != nil {
+		return tls.Certificate{}, "", err
+	}
+	if err := os.WriteFile(cp, certPEM, 0o600); err != nil {
+		return tls.Certificate{}, "", err
+	}
+	if err := os.WriteFile(kp, keyPEM, 0o600); err != nil {
+		return tls.Certificate{}, "", err
+	}
+	c, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return tls.Certificate{}, "", err
+	}
+	return c, fingerprint(c.Certificate[0]), nil
+}
+
+// newNodeCert creates the self-signed node certificate (P-256). deploy-node generates it on the PC so
+// that the pin is known before the node starts; the private key travels only inside the owner-control
+// apply-config (owner-authenticated, mesh-encrypted) and is stored 0600 on the node.
+func newNodeCert() (certPEM, keyPEM []byte, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
 	tpl := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject:      pkix.Name{CommonName: "meshgpu-node"},
@@ -86,13 +134,23 @@ func loadOrCreateCert(dir string) (tls.Certificate, string, error) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
 	if err != nil {
-		return tls.Certificate{}, "", err
+		return nil, nil, err
 	}
-	kb, _ := x509.MarshalECPrivateKey(key)
-	_ = os.WriteFile(cp, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
-	_ = os.WriteFile(kp, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600)
-	c, err := tls.LoadX509KeyPair(cp, kp)
-	return c, fingerprint(der), err
+	kb, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), nil
+}
+
+// pemFingerprint returns the pin of a PEM certificate.
+func pemFingerprint(certPEM []byte) (string, error) {
+	b, _ := pem.Decode(certPEM)
+	if b == nil || b.Type != "CERTIFICATE" {
+		return "", errors.New("certificat PEM invalide")
+	}
+	return fingerprint(b.Bytes), nil
 }
 
 func fingerprint(der []byte) string {
@@ -112,15 +170,27 @@ func tokenProof(cs tls.ConnectionState, secret string) ([]byte, error) {
 }
 
 func tunnelServe(listen, forward, secret, certDir string) error {
-	cert, fp, err := loadOrCreateCert(certDir)
+	ln, err := tunnelListen(listen, forward, certDir)
 	if err != nil {
 		return err
+	}
+	return tunnelServeOn(ln, forward, secret)
+}
+
+func tunnelListen(listen, forward, certDir string) (net.Listener, error) {
+	cert, fp, err := loadOrCreateCert(certDir)
+	if err != nil {
+		return nil, err
 	}
 	ln, err := tls.Listen("tcp", listen, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	log.Printf("[tunnel] serve %s -> %s (TLS 1.3) empreinte=%s", listen, forward, fp)
+	return ln, nil
+}
+
+func tunnelServeOn(ln net.Listener, forward, secret string) error {
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -181,7 +251,7 @@ func tunnelConnect(listen, remote, secret, pin string) error {
 			defer c.Close()
 			tc, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", remote, cfg)
 			if err != nil {
-				log.Printf("[tunnel] connexion au nœud impossible : %v", err)
+				log.Printf("[tunnel] connexion au nœud %s impossible : %v", remote, err)
 				return
 			}
 			proof, err := tokenProof(tc.ConnectionState(), secret)
@@ -201,16 +271,15 @@ func pipe(a, b net.Conn, tag string) {
 	var cnt counters
 	start := time.Now()
 	done := make(chan struct{}, 2)
-	cp := func(dst, src net.Conn, n *atomic.Int64) {
-		w, _ := io.Copy(dst, src)
-		n.Add(w)
+	cp := func(dst, src net.Conn, n, total *atomic.Int64) {
+		_, _ = io.Copy(countingWriter{dst, n, total}, src)
 		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
 		}
 		done <- struct{}{}
 	}
-	go cp(b, a, &cnt.up)
-	go cp(a, b, &cnt.down)
+	go cp(b, a, &cnt.up, &tunnelTotals.up)
+	go cp(a, b, &cnt.down, &tunnelTotals.down)
 	<-done
 	<-done
 	b.Close()
@@ -219,4 +288,17 @@ func pipe(a, b net.Conn, tag string) {
 	}
 	log.Printf("[tunnel] %s session fermée : %.2f MiB envoyés, %.2f MiB reçus, %s", tag,
 		float64(cnt.up.Load())/1048576, float64(cnt.down.Load())/1048576, time.Since(start).Round(time.Millisecond))
+}
+
+// countingWriter counts bytes as they flow, so live totals include sessions still open.
+type countingWriter struct {
+	w            io.Writer
+	session, all *atomic.Int64
+}
+
+func (c countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.session.Add(int64(n))
+	c.all.Add(int64(n))
+	return n, err
 }

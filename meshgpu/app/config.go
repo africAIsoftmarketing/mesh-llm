@@ -16,7 +16,7 @@ type Config struct {
 	TensorSplit string  `json:"tensor_split"` // e.g. "3,1"
 	CtxSize     int     `json:"ctx_size"`
 	MeshVRAMGB  float64 `json:"mesh_vram_gb"` // VRAM announced by MeshLLM0 (0 = ask stage worker)
-	Mode        string  `json:"mode"`         // "local" (phase A) or "remote" (phase B)
+	Mode        string  `json:"mode"`         // "remote" (e-GPU, default) or "local" (explicit diagnostic: computes on the PC)
 	NodeAddr    string  `json:"node_addr"`    // host:port of the node tunnel endpoint
 	NodePin     string  `json:"node_pin"`     // SHA-256 fingerprint of the node tunnel certificate
 	NodeToken   string  `json:"node_token"`   // shared secret for the tunnel
@@ -26,11 +26,14 @@ type Config struct {
 	ConsolePort int     `json:"console_port"`
 	UseGPU      bool    `json:"use_gpu"`
 	ExtraArgs   string  `json:"extra_args"`
+	NativeLM    bool    `json:"native_lmstudio"`    // native injection enabled: MeshGPU.exe keeps a host tunnel open
+	NativePort  int     `json:"native_tunnel_port"` // local port of that tunnel (MESHLLM_ENDPOINT for LM Studio)
+	MeshNodeID  string  `json:"mesh_node_id"`       // owner-control endpoint of the node (deploy)
 }
 
 func defaultConfig() Config {
 	return Config{
-		Image:       "ghcr.io/meshgpu/meshgpu:cuda12-b12600",
+		Image:       defaultImage,
 		Devices:     "CUDA0,MeshLLM0",
 		NGL:         99,
 		TensorSplit: "",
@@ -41,6 +44,7 @@ func defaultConfig() Config {
 		OllamaPort:  11434,
 		ConsolePort: 3131,
 		UseGPU:      true,
+		NativePort:  50060,
 	}
 }
 
@@ -59,6 +63,9 @@ func loadConfig() Config {
 	b, err := os.ReadFile(filepath.Join(configDir(), "config.json"))
 	if err == nil {
 		_ = json.Unmarshal(b, &c)
+	}
+	if c.Image == "" {
+		c.Image = defaultImage
 	}
 	return c
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -16,13 +17,62 @@ import (
 
 const containerName = "meshgpu"
 
-// dockerRunArgs builds the "docker run" command line for the engine container.
-func dockerRunArgs(c Config) ([]string, error) {
+// nodeEnv returns the non-secret and secret environment needed to reach the node (remote mode).
+func nodeEnv(c Config) (public, secret []string, err error) {
+	public = []string{"MESHGPU_MODE=" + c.Mode, "MESHLLM_VRAM_GB=" + strconv.FormatFloat(c.MeshVRAMGB, 'f', -1, 64)}
+	if c.Mode == "remote" {
+		if c.NodeAddr == "" || c.NodePin == "" || len(c.NodeToken) < 16 {
+			return nil, nil, fmt.Errorf("mode nœud : adresse, empreinte et secret (16 caractères min.) obligatoires — onglet 2, ou « Déployer l'exécuteur » (onglet 4)")
+		}
+		public = append(public, "NODE_ADDR="+c.NodeAddr, "MESHGPU_TUNNEL_PIN="+c.NodePin)
+		secret = append(secret, "MESHGPU_TUNNEL_TOKEN="+c.NodeToken)
+	}
+	if c.MeshJoin != "" {
+		secret = append(secret, "MESH_JOIN="+c.MeshJoin)
+	}
+	return public, secret, nil
+}
+
+// withSecretEnv writes secrets to a private env file used by "docker run --env-file", so they never
+// appear on a command line (visible to other processes) nor in the application journal.
+func withSecretEnv(args []string, secret []string, run func([]string) (string, error)) (string, error) {
+	if len(secret) == 0 {
+		return run(args)
+	}
+	f, err := os.CreateTemp(configDir(), "env-*.list")
+	if err != nil {
+		if err = os.MkdirAll(configDir(), 0o700); err == nil {
+			f, err = os.CreateTemp(configDir(), "env-*.list")
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	_ = f.Chmod(0o600)
+	_, err = f.WriteString(strings.Join(secret, "\n") + "\n")
+	f.Close()
+	if err != nil {
+		return "", err
+	}
+	// args[0] is "run": the option goes right after it, well before the image name
+	full := append([]string{args[0], "--env-file", name}, args[1:]...)
+	return run(full)
+}
+
+// dockerRunArgs builds the "docker run" command line for the engine container (secrets apart).
+// No restart policy: a node failure must surface as a stopped engine, never be retried silently.
+func dockerRunArgs(c Config) ([]string, []string, error) {
 	if c.ModelPath == "" {
-		return nil, fmt.Errorf("aucun modèle GGUF sélectionné")
+		return nil, nil, fmt.Errorf("aucun modèle GGUF sélectionné")
+	}
+	pub, secret, err := nodeEnv(c)
+	if err != nil {
+		return nil, nil, err
 	}
 	dir, file := filepath.Dir(c.ModelPath), filepath.Base(c.ModelPath)
-	a := []string{"run", "-d", "--name", containerName, "--restart", "on-failure:3",
+	a := []string{"run", "-d", "--name", containerName,
 		"-p", fmt.Sprintf("127.0.0.1:%d:8080", c.APIPort),
 		"-p", fmt.Sprintf("127.0.0.1:%d:11434", c.OllamaPort),
 		"-p", fmt.Sprintf("127.0.0.1:%d:3131", c.ConsolePort),
@@ -32,24 +82,15 @@ func dockerRunArgs(c Config) ([]string, error) {
 		"-e", "NGL=" + strconv.Itoa(c.NGL),
 		"-e", "CTX=" + strconv.Itoa(c.CtxSize),
 		"-e", "TENSOR_SPLIT=" + c.TensorSplit,
-		"-e", "MESHLLM_VRAM_GB=" + strconv.FormatFloat(c.MeshVRAMGB, 'f', -1, 64),
-		"-e", "MESHGPU_MODE=" + c.Mode,
 		"-e", "EXTRA_ARGS=" + c.ExtraArgs,
+	}
+	for _, e := range pub {
+		a = append(a, "-e", e)
 	}
 	if c.UseGPU {
 		a = append(a, "--gpus", "all")
 	}
-	if c.Mode == "remote" {
-		if c.NodeAddr == "" || c.NodePin == "" || len(c.NodeToken) < 16 {
-			return nil, fmt.Errorf("mode nœud : adresse, empreinte et secret (16 caractères min.) obligatoires")
-		}
-		a = append(a, "-e", "NODE_ADDR="+c.NodeAddr, "-e", "MESHGPU_TUNNEL_PIN="+c.NodePin,
-			"-e", "MESHGPU_TUNNEL_TOKEN="+c.NodeToken)
-	}
-	if c.MeshJoin != "" {
-		a = append(a, "-e", "MESH_JOIN="+c.MeshJoin)
-	}
-	return append(a, c.Image, "serve"), nil
+	return append(a, c.Image, "serve"), secret, nil
 }
 
 func containerState() string {
@@ -62,11 +103,11 @@ func containerState() string {
 
 func startContainer(c Config) (string, error) {
 	_, _ = run(30*time.Second, "docker", "rm", "-f", containerName)
-	args, err := dockerRunArgs(c)
+	args, secret, err := dockerRunArgs(c)
 	if err != nil {
 		return "", err
 	}
-	return run(10*time.Minute, "docker", args...)
+	return withSecretEnv(args, secret, func(a []string) (string, error) { return run(10*time.Minute, "docker", a...) })
 }
 
 func stopContainer() (string, error) {
@@ -80,13 +121,22 @@ func containerLogs(n int) string {
 	return s
 }
 
+// listDevices runs "llama-server --list-devices" in an ephemeral container, reaching the node in remote
+// mode; an unreachable node is reported (0 MiB + reason) instead of aborting the listing.
 func listDevices(c Config) (string, error) {
-	a := []string{"run", "--rm", "-e", "MESHLLM_VRAM_GB=" + strconv.FormatFloat(c.MeshVRAMGB, 'f', -1, 64), "-e", "MESHGPU_MODE=" + c.Mode}
+	pub, secret, err := nodeEnv(c)
+	if err != nil {
+		return "", err
+	}
+	a := []string{"run", "--rm", "-e", "MESHLLM_ON_UNREACHABLE=report", "-e", "MESHLLM_CONNECT_TIMEOUT_S=8"}
+	for _, e := range pub {
+		a = append(a, "-e", e)
+	}
 	if c.UseGPU {
 		a = append(a, "--gpus", "all")
 	}
 	a = append(a, c.Image, "list-devices")
-	return run(5*time.Minute, "docker", a...)
+	return withSecretEnv(a, secret, func(x []string) (string, error) { return run(5*time.Minute, "docker", x...) })
 }
 
 // --------------------------------------------------------------- log analysis
@@ -96,6 +146,9 @@ var (
 	reOffload = regexp.MustCompile(`offloaded (\d+)/(\d+) layers to GPU`)
 	reBuf     = regexp.MustCompile(`(\S+) model buffer size =\s+([\d.]+) MiB`)
 	reEval    = regexp.MustCompile(`eval time =\s+([\d.]+) ms /\s+(\d+) tokens.*?([\d.]+) tokens per second`)
+	reCount   = regexp.MustCompile(`counters \(\w+\): weights offered ([\d.]+) MiB, activations up ([\d.]+) KiB, down ([\d.]+) KiB`)
+	reHand    = regexp.MustCompile(`connected to stage worker .*handshake ([\d.]+) ms`)
+	reTotal   = regexp.MustCompile(`\[tunnel\] total \w+ : ([\d.]+) MiB envoyés, ([\d.]+) MiB reçus`)
 )
 
 type LogSummary struct {
@@ -106,6 +159,12 @@ type LogSummary struct {
 	Offloaded    string            `json:"offloaded"`
 	Buffers      map[string]string `json:"buffers"`
 	LastEvalTokS string            `json:"last_eval_tok_s"`
+	WeightsMiB   string            `json:"weights_offered_mib"`
+	ActUpKiB     string            `json:"act_up_kib"`
+	ActDownKiB   string            `json:"act_down_kib"`
+	HandshakeMs  string            `json:"handshake_ms"`
+	TunnelUpMiB  string            `json:"tunnel_up_mib"`
+	Fatal        string            `json:"fatal,omitempty"`
 	MeshLogLines []string          `json:"mesh_log_lines"`
 }
 
@@ -126,6 +185,18 @@ func summarizeLogs(logs string) LogSummary {
 		}
 		if m := reEval.FindStringSubmatch(l); m != nil && !strings.Contains(l, "prompt") {
 			s.LastEvalTokS = m[3]
+		}
+		if m := reCount.FindStringSubmatch(l); m != nil {
+			s.WeightsMiB, s.ActUpKiB, s.ActDownKiB = m[1], m[2], m[3]
+		}
+		if m := reHand.FindStringSubmatch(l); m != nil {
+			s.HandshakeMs = m[1]
+		}
+		if m := reTotal.FindStringSubmatch(l); m != nil {
+			s.TunnelUpMiB = m[1]
+		}
+		if strings.Contains(l, "[meshllm]") && strings.Contains(l, "FATAL") {
+			s.Fatal = l
 		}
 		if strings.Contains(l, "[meshllm]") || strings.Contains(l, "[tunnel]") {
 			s.MeshLogLines = append(s.MeshLogLines, l)

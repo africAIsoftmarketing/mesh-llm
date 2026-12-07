@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,13 +30,14 @@ var webFS embed.FS
 var payloadFS embed.FS
 
 type app struct {
-	mu       sync.Mutex
-	cfg      Config
-	checks   []Check
-	checking bool
-	journal  []string
-	token    string
-	quit     chan struct{}
+	mu         sync.Mutex
+	cfg        Config
+	checks     []Check
+	checking   bool
+	journal    []string
+	token      string
+	quit       chan struct{}
+	hostTunnel bool // host-side tunnel for native LM Studio injection is running
 }
 
 func (a *app) logf(format string, v ...any) {
@@ -75,6 +77,9 @@ func runUI(args []string) error {
 		openBrowser(url)
 	}
 	go a.refreshChecks()
+	if a.cfg.NativeLM {
+		a.startHostTunnel()
+	}
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -155,6 +160,7 @@ func (a *app) routes(port int, extraHost string) http.Handler {
 	api("/api/lmstudio", a.apiLMStudio)
 	api("/api/lmstudio/native", a.apiNative)
 	api("/api/install", a.apiInstall)
+	api("/api/deploy", a.apiDeploy)
 	api("/api/quit", func(r *http.Request) (any, error) {
 		go func() { time.Sleep(300 * time.Millisecond); close(a.quit) }()
 		return map[string]bool{"ok": true}, nil
@@ -209,6 +215,8 @@ func (a *app) apiState(*http.Request) (any, error) {
 		"checks": checks, "checking": checking, "journal": j, "windows": isWindows,
 		"api_url":    fmt.Sprintf("http://127.0.0.1:%d/v1", cfg.APIPort),
 		"ollama_url": fmt.Sprintf("http://127.0.0.1:%d", cfg.OllamaPort),
+		"bundle_url": nodeBundleURL, "bundle_sha": nodeBundleSHA256, "owner_token_file": ownerTokenPath(),
+		"host_tunnel": a.hostTunnelRunning(),
 	}, nil
 }
 
@@ -226,6 +234,10 @@ func (a *app) apiConfig(r *http.Request) (any, error) {
 	}
 	if c.MeshJoin == "" {
 		c.MeshJoin = a.cfg.MeshJoin
+	}
+	c.NativeLM, c.NativePort = a.cfg.NativeLM, a.cfg.NativePort
+	if c.NativePort == 0 {
+		c.NativePort = 50060
 	}
 	a.mu.Unlock()
 	if c.Mode == "remote" {
@@ -356,7 +368,7 @@ func (a *app) apiLMStudio(*http.Request) (any, error) {
 		diags = append(diags, diagnoseRuntime(d, extra))
 	}
 	return map[string]any{"backends_dir": lmstudioBackendsDir(), "runtimes": diags,
-		"native_enabled": os.Getenv("GGML_BACKEND_PATH") != "", "dll": dll}, nil
+		"native_enabled": a.snapshot().NativeLM, "host_tunnel": a.hostTunnelRunning(), "dll": dll}, nil
 }
 
 func installDir() string {
@@ -382,10 +394,15 @@ func (a *app) apiNative(r *http.Request) (any, error) {
 	cfg := a.snapshot()
 	var done []string
 	if in.Enable {
+		if cfg.NodeAddr == "" || cfg.NodePin == "" || len(cfg.NodeToken) < 16 {
+			return nil, errors.New("injection native : configurez d'abord le nœud (adresse, empreinte, secret) ; MeshLLM0 n'a pas de repli local")
+		}
 		if err := extractPayload(); err != nil {
 			return nil, err
 		}
-		for k, v := range map[string]string{"GGML_BACKEND_PATH": installedDLL(), "MESHLLM_VRAM_GB": fmt.Sprint(cfg.MeshVRAMGB), "MESHLLM_LOG": "1"} {
+		env := map[string]string{"GGML_BACKEND_PATH": installedDLL(), "MESHLLM_VRAM_GB": fmt.Sprint(cfg.MeshVRAMGB), "MESHLLM_LOG": "1",
+			"MESHLLM_MODE": "remote", "MESHLLM_ENDPOINT": fmt.Sprintf("127.0.0.1:%d", cfg.NativePort)}
+		for k, v := range env {
 			if out, err := run(20*time.Second, "setx", k, v); err != nil {
 				return nil, fmt.Errorf("setx %s : %v %s", k, err, out)
 			}
@@ -407,9 +424,20 @@ func (a *app) apiNative(r *http.Request) (any, error) {
 			}
 			done = append(done, filepath.Base(rt))
 		}
-		a.logf("injection native activée (%d runtime(s) adaptés) : redémarrez LM Studio", len(done))
+		a.mu.Lock()
+		a.cfg.NativeLM = true
+		c := a.cfg
+		a.mu.Unlock()
+		_ = saveConfig(c)
+		a.startHostTunnel()
+		a.logf("injection native activée (%d runtime(s) adaptés) : gardez MeshGPU ouvert (tunnel 127.0.0.1:%d) et redémarrez LM Studio", len(done), cfg.NativePort)
 	} else {
-		for _, k := range []string{"GGML_BACKEND_PATH", "MESHLLM_VRAM_GB", "MESHLLM_LOG"} {
+		a.mu.Lock()
+		a.cfg.NativeLM = false
+		c := a.cfg
+		a.mu.Unlock()
+		_ = saveConfig(c)
+		for _, k := range []string{"GGML_BACKEND_PATH", "MESHLLM_VRAM_GB", "MESHLLM_LOG", "MESHLLM_MODE", "MESHLLM_ENDPOINT"} {
 			_, _ = run(20*time.Second, "reg", "delete", `HKCU\Environment`, "/v", k, "/f")
 		}
 		for _, rt := range findRuntimes() {
@@ -481,4 +509,89 @@ func (a *app) apiInstall(*http.Request) (any, error) {
 	}
 	a.logf("installé dans %s (raccourcis menu Démarrer et Bureau)", installDir())
 	return map[string]string{"path": dst}, nil
+}
+
+// startHostTunnel keeps the encrypted tunnel to the node open on 127.0.0.1:NativePort while MeshGPU runs,
+// for LM Studio's own engine (native injection). It stops with the application.
+func (a *app) startHostTunnel() {
+	a.mu.Lock()
+	if a.hostTunnel {
+		a.mu.Unlock()
+		return
+	}
+	cfg := a.cfg
+	a.hostTunnel = true
+	a.mu.Unlock()
+	listen := fmt.Sprintf("127.0.0.1:%d", cfg.NativePort)
+	a.logf("tunnel hôte pour LM Studio : %s -> %s (TLS 1.3, certificat épinglé)", listen, cfg.NodeAddr)
+	go func() {
+		err := tunnelConnect(listen, cfg.NodeAddr, cfg.NodeToken, cfg.NodePin)
+		a.mu.Lock()
+		a.hostTunnel = false
+		a.mu.Unlock()
+		a.logf("tunnel hôte arrêté : %v", err)
+	}()
+}
+
+func (a *app) hostTunnelRunning() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.hostTunnel
+}
+
+// apiDeploy runs deploy-node from the UI and stores the resulting pin and secret (remote mode).
+func (a *app) apiDeploy(r *http.Request) (any, error) {
+	var in struct {
+		DeployOptions
+		NodeAddr string `json:"node_addr"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	in.Token = "" // always a fresh secret, never echoed back to the page
+	a.logf("déploiement de l'exécuteur sur le nœud %s (owner-control)…", in.Endpoint)
+	res, err := deployNode(in.DeployOptions)
+	if err != nil {
+		a.logf("déploiement : %v", err)
+		return nil, err
+	}
+	if in.DryRun {
+		b, _ := json.MarshalIndent(res.Request, "", "  ")
+		return map[string]any{"dry_run": true, "pin": res.Pin, "request": redactRequest(string(b))}, nil
+	}
+	a.mu.Lock()
+	a.cfg.NodePin, a.cfg.NodeToken, a.cfg.Mode, a.cfg.MeshNodeID = res.Pin, res.Token, "remote", in.Endpoint
+	if in.NodeAddr != "" {
+		a.cfg.NodeAddr = in.NodeAddr
+	}
+	c := a.cfg
+	a.mu.Unlock()
+	if err := saveConfig(c); err != nil {
+		return nil, err
+	}
+	a.logf("exécuteur poussé (révision %d) ; empreinte %s enregistrée. Le premier démarrage télécharge le paquet sur le nœud.", res.Revision, res.Pin[:16]+"…")
+	return map[string]any{"pin": res.Pin, "revision": res.Revision, "response": res.Response}, nil
+}
+
+// redactRequest hides the tunnel secret and the node private key in a displayed request.
+func redactRequest(s string) string {
+	s = regexp.MustCompile(`printf '%s' '[^']*'`).ReplaceAllString(s, `printf '%s' '(secret masqué)'`)
+	return regexp.MustCompile(`(?s)-----BEGIN EC PRIVATE KEY-----.*?-----END EC PRIVATE KEY-----`).ReplaceAllString(s, "(clé privée masquée)")
+}
+
+// payloadCheck verifies that the MSVC backend DLL is embedded in this binary (CI smoke test).
+func payloadCheck() error {
+	entries, _ := payloadFS.ReadDir("payload")
+	found := false
+	for _, e := range entries {
+		b, _ := payloadFS.ReadFile("payload/" + e.Name())
+		fmt.Printf("%-28s %8d octets\n", e.Name(), len(b))
+		if e.Name() == "ggml-meshllm.dll" && len(b) > 0 {
+			found = true
+		}
+	}
+	if !found {
+		return errors.New("ggml-meshllm.dll n'est pas embarquée")
+	}
+	return nil
 }

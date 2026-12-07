@@ -11,6 +11,7 @@
 #include "ggml-backend.h"
 #include "ggml-backend-impl.h"
 
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,7 @@
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
+static void sleep_ms(unsigned ms) { Sleep(ms); }
 typedef HMODULE dl_handle_t;
 static dl_handle_t dl_open(const char * p) { return LoadLibraryExA(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH); }
 static void * dl_sym(dl_handle_t h, const char * s) { return (void *) GetProcAddress(h, s); }
@@ -31,6 +33,8 @@ static void * dl_sym(dl_handle_t h, const char * s) { return (void *) GetProcAdd
 #    define _GNU_SOURCE
 #  endif
 #  include <dlfcn.h>
+#  include <unistd.h>
+static void sleep_ms(unsigned ms) { usleep((useconds_t) ms * 1000u); }
 typedef void * dl_handle_t;
 static dl_handle_t dl_open(const char * p) { return dlopen(p, RTLD_NOW | RTLD_LOCAL); }
 static void * dl_sym(dl_handle_t h, const char * s) { return dlsym(h, s); }
@@ -166,6 +170,8 @@ struct meshllm_cfg {
     char description[256];
     char endpoint[256];   // remote stage worker (through tunnel); empty = local mode
     size_t vram;          // 0 = ask remote
+    double connect_timeout_ms; // how long to keep retrying the node before failing hard
+    int report_only;      // MESHLLM_ON_UNREACHABLE=report: announce 0 MiB instead of aborting (listing only)
 };
 
 static struct meshllm_cfg g_cfg;
@@ -175,10 +181,14 @@ static void cfg_init(void) {
     const char * e = getenv("MESHLLM_ENDPOINT");
     const char * v = getenv("MESHLLM_VRAM_GB");
     const char * m = getenv("MESHLLM_MODE");
+    const char * t = getenv("MESHLLM_CONNECT_TIMEOUT_S");
+    const char * u = getenv("MESHLLM_ON_UNREACHABLE");
     g_local_diag = m && strcmp(m, "local") == 0;
     snprintf(g_cfg.device_name, sizeof(g_cfg.device_name), "%s", n && *n ? n : "MeshLLM0");
     snprintf(g_cfg.endpoint, sizeof(g_cfg.endpoint), "%s", e ? e : "");
     g_cfg.vram = v ? (size_t) (atof(v) * 1024.0 * 1024.0 * 1024.0) : 0;
+    g_cfg.connect_timeout_ms = (t && *t ? atof(t) : 20.0) * 1000.0;
+    g_cfg.report_only = u && strcmp(u, "report") == 0;
     if (g_local_diag) g_cfg.endpoint[0] = 0;
     if (!g_cfg.vram && g_local_diag) g_cfg.vram = (size_t) 8 << 30;
     if (!g_local_diag && !g_cfg.endpoint[0]) mlog("ERROR: MESHLLM_ENDPOINT not set and MESHLLM_MODE!=local: MeshLLM0 has no node and will refuse to allocate or compute");
@@ -189,7 +199,21 @@ static void cfg_init(void) {
 // ---------------------------------------------------------------- remote (stage worker) plumbing
 
 static ggml_backend_dev_t g_remote_dev = NULL;
-static int g_remote_tried = 0;
+static int g_remote_failed = 0; // connection window exhausted: never retried in this process
+
+// Called whenever remote mode needs the node and it is not there. The device then announces 0 MiB,
+// refuses to allocate and to initialise (llama.cpp stops with "failed to initialize MeshLLM0 backend"
+// as soon as MeshLLM0 is one of the model's devices), so its layers can never run on the PC; a model
+// using only CUDA0 keeps working (§2.4). Being asked to run an op without a node is a bug: abort.
+static void remote_unavailable(const char * where, int fatal) {
+    static int said = 0;
+    if (!said++ && !g_cfg.report_only) {
+        mlog("FATAL (%s): MeshLLM0 cannot reach its node (%s): announcing 0 MiB, refusing buffers and compute, no local fallback. "
+             "MeshLLM0 ne joint pas son noeud : 0 Mio annonce, aucun repli local. Verifiez le tunnel MeshGPU et l'executeur du noeud.",
+             where, g_cfg.endpoint[0] ? g_cfg.endpoint : "MESHLLM_ENDPOINT absent");
+    }
+    if (fatal) GGML_ABORT("MeshLLM0: node unreachable, no local fallback");
+}
 
 // Transport: how MeshLLM0 reaches the node's memory/executor. Swapping the route (5.1 a/b/c)
 // only adds an entry here; buffers, graph_compute and the device stay untouched.
@@ -222,24 +246,64 @@ static const meshllm_transport g_transports[] = {
     { "skippy",     transport_skippy_open },
 };
 
+// Opens the node through the selected transport, retrying for MESHLLM_CONNECT_TIMEOUT_S seconds
+// (the tunnel or the node executor may still be starting). Never returns a local device.
 static ggml_backend_dev_t remote_dev(void) {
-    if (g_remote_dev || g_remote_tried) return g_remote_dev;
-    g_remote_tried = 1;
+    if (g_remote_dev || g_remote_failed) return g_remote_dev;
+    if (!g_cfg.endpoint[0]) { g_remote_failed = 1; return NULL; }
     const char * want = getenv("MESHLLM_TRANSPORT");
     if (!want || !*want) want = "rpc-tunnel";
     const meshllm_transport * t = NULL;
     for (size_t i = 0; i < sizeof(g_transports) / sizeof(g_transports[0]); i++)
         if (strcmp(g_transports[i].name, want) == 0) t = &g_transports[i];
-    if (!t) { mlog("FATAL: unknown MESHLLM_TRANSPORT=%s", want); return NULL; }
+    if (!t) { mlog("FATAL: unknown MESHLLM_TRANSPORT=%s", want); g_remote_failed = 1; return NULL; }
     double t0 = now_ms();
-    g_remote_dev = t->open(g_cfg.endpoint);
-    if (!g_remote_dev) {
-        mlog("FATAL: node executor %s unreachable via %s (tunnel down or node offline); no local fallback", g_cfg.endpoint, t->name);
-        return NULL;
+    int attempt = 0;
+    for (;;) {
+        double ta = now_ms();
+        g_remote_dev = t->open(g_cfg.endpoint);
+        attempt++;
+        if (g_remote_dev) {
+            // the last attempt is a full handshake through the tunnel: a fair connection-RTT estimate
+            mlog("remote mode: connected to stage worker %s (%s) via %s in %.1f ms (attempt %d, handshake %.1f ms)",
+                 g_cfg.endpoint, ggml_backend_dev_description(g_remote_dev), t->name, now_ms() - t0, attempt, now_ms() - ta);
+            return g_remote_dev;
+        }
+        if (now_ms() - t0 >= g_cfg.connect_timeout_ms) break;
+        if (attempt == 1) mlog("node executor %s not answering yet via %s, retrying for %.0f s", g_cfg.endpoint, t->name, g_cfg.connect_timeout_ms / 1000.0);
+        sleep_ms(500);
     }
-    mlog("remote mode: connected to stage worker %s (%s) via %s in %.1f ms", g_cfg.endpoint,
-         ggml_backend_dev_description(g_remote_dev), t->name, now_ms() - t0);
-    return g_remote_dev;
+    g_remote_failed = 1;
+    mlog("FATAL: node executor %s unreachable via %s after %d attempts (tunnel down, wrong pin/secret, or node offline); no local fallback",
+         g_cfg.endpoint, t->name, attempt);
+    return NULL;
+}
+
+// ---------------------------------------------------------------- traffic counters (remote buffers)
+
+// Every remote buffer shares the ggml-rpc buffer functions: they are wrapped once to count what
+// MeshLLM0 hands to the node. Weights are "offered": ggml-rpc then skips the ones the node already
+// holds (hash cache), so the bytes really sent are measured by the tunnel ("[tunnel] total").
+static uint64_t g_bytes_weights = 0, g_bytes_act_up = 0, g_bytes_act_down = 0, g_n_set = 0, g_n_get = 0;
+static void (*g_rpc_set)(ggml_backend_buffer_t, struct ggml_tensor *, const void *, size_t, size_t) = NULL;
+static void (*g_rpc_get)(ggml_backend_buffer_t, const struct ggml_tensor *, void *, size_t, size_t) = NULL;
+
+static void cnt_set(ggml_backend_buffer_t b, struct ggml_tensor * t, const void * d, size_t off, size_t sz) {
+    if (b->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) g_bytes_weights += sz; else g_bytes_act_up += sz;
+    g_n_set++;
+    g_rpc_set(b, t, d, off, sz);
+}
+
+static void cnt_get(ggml_backend_buffer_t b, const struct ggml_tensor * t, void * d, size_t off, size_t sz) {
+    g_bytes_act_down += sz;
+    g_n_get++;
+    g_rpc_get(b, t, d, off, sz);
+}
+
+static void log_counters(const char * when) {
+    mlog("counters (%s): weights offered %.2f MiB, activations up %.1f KiB, down %.1f KiB, %llu set / %llu get calls",
+         when, g_bytes_weights / 1048576.0, g_bytes_act_up / 1024.0, g_bytes_act_down / 1024.0,
+         (unsigned long long) g_n_set, (unsigned long long) g_n_get);
 }
 
 static int is_remote(void) { return !g_local_diag; }
@@ -325,10 +389,14 @@ static const char * buft_name(ggml_backend_buffer_type_t b) { (void) b; return g
 static ggml_backend_buffer_t buft_alloc(ggml_backend_buffer_type_t bt, size_t size) {
     if (is_remote()) {
         ggml_backend_buffer_type_t in = inner_buft();
-        if (!in) return NULL;
+        if (!in) { remote_unavailable("alloc_buffer", 0); return NULL; }
         ggml_backend_buffer_t b = ggml_backend_buft_alloc_buffer(in, size);
-        if (!b) return NULL;
+        if (!b) { mlog("remote buffer of %.2f MiB refused by the node (out of VRAM?)", size / 1048576.0); return NULL; }
         b->buft = bt; // keep the remote buffer implementation, expose it as MeshLLM0 memory
+        // count traffic; ggml-rpc recognises its buffers by free_buffer, which stays untouched
+        if (!g_rpc_set) { g_rpc_set = b->iface.set_tensor; g_rpc_get = b->iface.get_tensor; }
+        if (b->iface.set_tensor == g_rpc_set) b->iface.set_tensor = cnt_set;
+        if (b->iface.get_tensor == g_rpc_get) b->iface.get_tensor = cnt_get;
         g_alloc_total += size;
         mlog("remote buffer %.2f MiB allocated on stage worker (total %.2f MiB)", size / 1048576.0,
              g_alloc_total / 1048576.0);
@@ -394,6 +462,7 @@ static void mback_free(ggml_backend_t b) {
     struct mback_ctx * c = (struct mback_ctx *) b->context;
     mlog("backend freed: %llu graph computes, %.1f ms total, in %.2f MiB, out %.2f MiB",
          (unsigned long long) c->n_compute, c->ms_total, c->bytes_in / 1048576.0, c->bytes_out / 1048576.0);
+    if (is_remote() && (g_n_set || g_n_get)) log_counters("end");
     if (c->inner) ggml_backend_free(c->inner);
     free(c);
     free(b);
@@ -448,6 +517,7 @@ static void describe_graph(struct mback_ctx * c, struct ggml_cgraph * g, double 
         mlog("graph_compute #%llu: %d nodes, layers %d..%d, input %s [%lld x %lld] %.1f KiB, output %s %.1f KiB, %.2f ms (%s)",
              (unsigned long long) k, n, lo == (1 << 30) ? -1 : lo, hi, in_name, (long long) in_ne0, (long long) in_ne1,
              in_bytes / 1024.0, last ? last->name : "-", out_bytes / 1024.0, ms, is_remote() ? "remote stage" : "local");
+        if (is_remote()) log_counters("running");
     }
 }
 
@@ -506,6 +576,7 @@ static void dev_memory(ggml_backend_dev_t d, size_t * free_b, size_t * total) {
     ggml_backend_dev_t r = remote_dev(); // remote: VRAM announced = node free memory unless overridden
     if (r) { ggml_backend_dev_memory(r, free_b, total); return; }
     *free_b = *total = 0;
+    remote_unavailable("get_memory", 0);
 }
 
 static enum ggml_backend_dev_type dev_type(ggml_backend_dev_t d) { (void) d; return GGML_BACKEND_DEVICE_TYPE_GPU; }
@@ -529,6 +600,7 @@ static ggml_backend_t dev_init(ggml_backend_dev_t d, const char * params) {
     if (is_remote()) {
         ggml_backend_dev_t r = remote_dev();
         if (r) inner = ggml_backend_dev_init(r, NULL);
+        if (!inner) remote_unavailable("init_backend", 0);
     } else {
         ggml_backend_dev_t cpu = cpu_dev();
         if (cpu) inner = ggml_backend_dev_init(cpu, NULL);
@@ -557,7 +629,8 @@ static bool dev_supports_op(ggml_backend_dev_t d, const struct ggml_tensor * op)
     (void) d;
     if (is_remote()) {
         ggml_backend_dev_t r = remote_dev();
-        return r ? ggml_backend_dev_supports_op(r, op) : false;
+        if (!r) { remote_unavailable("supports_op", 1); return false; }
+        return ggml_backend_dev_supports_op(r, op);
     }
     ggml_backend_dev_t cpu = cpu_dev();
     return cpu ? ggml_backend_dev_supports_op(cpu, op) : false;
@@ -606,11 +679,33 @@ static struct ggml_backend_reg g_reg = {
     /* context */ NULL,
 };
 
+// ggml-rpc aborts the process when the node connection breaks (RPC_STATUS_ASSERT). Say why, in the
+// user's terms: the layers were NOT moved to the PC. (ggml_abort calls abort() right after.)
+static ggml_abort_callback_t g_prev_abort = NULL;
+static void meshllm_abort_cb(const char * msg) {
+    if (msg && (strstr(msg, "RPC") || strstr(msg, "rpc"))) {
+        fprintf(stderr, "[meshllm] FATAL: connection to the MeshLLM0 node lost during computation (%s). "
+                        "No local fallback: the engine stops. Connexion au noeud MeshLLM0 perdue : arret franc, aucun repli local.\n",
+                g_cfg.endpoint);
+        log_counters("lost");
+    }
+    if (g_prev_abort) { g_prev_abort(msg); return; }
+    fprintf(stderr, "%s\n", msg ? msg : "");
+    fflush(stderr);
+}
+
 static ggml_backend_reg_t meshllm_reg(void) {
     static int inited = 0;
     if (!inited) {
         inited = 1;
         cfg_init();
+        if (is_remote()) {
+#ifndef _WIN32
+            // a write to a closed node socket must fail with EPIPE (then a clear error), not kill the host silently
+            signal(SIGPIPE, SIG_IGN);
+#endif
+            g_prev_abort = ggml_set_abort_callback(meshllm_abort_cb);
+        }
         mlog("registry %s loaded: device %s, mode %s, api v%d", MESHLLM_NAME, g_cfg.device_name,
              is_remote() ? "remote" : "local", GGML_BACKEND_API_VERSION);
     }

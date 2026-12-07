@@ -121,24 +121,43 @@ func TestOllamaShim(t *testing.T) {
 
 func TestDockerRunArgs(t *testing.T) {
 	c := defaultConfig()
-	if _, err := dockerRunArgs(c); err == nil {
+	if _, _, err := dockerRunArgs(c); err == nil {
 		t.Fatal("modèle absent accepté")
 	}
 	c.ModelPath = filepath.Join("C:", "Modeles", "qwen.gguf")
 	c.Mode = "local"
-	a, err := dockerRunArgs(c)
+	a, _, err := dockerRunArgs(c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	j := strings.Join(a, " ")
-	for _, want := range []string{"--gpus all", "DEVICES=CUDA0,MeshLLM0", "127.0.0.1:8080:8080", "MODEL=/models/qwen.gguf", ":/models:ro"} {
+	for _, want := range []string{"--gpus all", "DEVICES=CUDA0,MeshLLM0", "127.0.0.1:8080:8080", "MODEL=/models/qwen.gguf", ":/models:ro", "MESHGPU_MODE=local"} {
 		if !strings.Contains(j, want) {
 			t.Fatalf("%q absent de %s", want, j)
 		}
 	}
+	if strings.Contains(j, "--restart") {
+		t.Fatal("aucune politique de redémarrage : une panne du nœud doit rester visible")
+	}
 	c.Mode = "remote"
-	if _, err := dockerRunArgs(c); err == nil {
+	if _, _, err := dockerRunArgs(c); err == nil {
 		t.Fatal("mode nœud sans secret accepté")
+	}
+	c.NodeAddr, c.NodePin, c.NodeToken = "10.0.0.5:7443", strings.Repeat("a", 64), "0123456789abcdef-secret"
+	a, secret, err := dockerRunArgs(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j = strings.Join(a, " "); strings.Contains(j, c.NodeToken) {
+		t.Fatal("le secret du tunnel ne doit pas figurer sur la ligne de commande docker")
+	}
+	if len(secret) != 1 || secret[0] != "MESHGPU_TUNNEL_TOKEN="+c.NodeToken {
+		t.Fatalf("secret attendu dans le fichier d'environnement : %v", secret)
+	}
+	var got []string
+	_, _ = withSecretEnv(a, secret, func(x []string) (string, error) { got = x; return "", nil })
+	if got[0] != "run" || got[1] != "--env-file" {
+		t.Fatalf("--env-file attendu juste après run : %v", got[:3])
 	}
 }
 
@@ -210,8 +229,8 @@ func TestMergeExecutorPlugin(t *testing.T) {
 	if len(out) != 2 || out[1].(map[string]any)["command"] != "/bin/sh" {
 		t.Fatalf("merge: %v", out)
 	}
-	s := nodeBootstrap("https://x/b.tgz", strings.Repeat("a", 64), "tok", 7443)
-	if !strings.Contains(s, "-H 127.0.0.1") || !strings.Contains(s, "sha256sum -c") {
-		t.Fatal("executor must bind loopback and verify bundle")
+	s := nodeBootstrap("https://x/b.tgz", strings.Repeat("a", 64), "tok", 7443, []byte("C\n"), []byte("K\n"))
+	if !strings.Contains(s, "sha256sum -c") || !strings.Contains(s, "exec \"$D/node/meshgpu\" node-plugin") {
+		t.Fatal("le paquet doit être vérifié puis remplacé par le plugin (exec)")
 	}
 }

@@ -1,0 +1,5 @@
+2026/12/07 16:18:24 [tunnel] connect session fermée : 24.98 MiB envoyés, 2.93 MiB reçus, 245ms
+2026/12/07 16:18:38 [tunnel] connect session fermée : 9.36 MiB envoyés, 2.93 MiB reçus, 218ms
+2026/12/07 16:18:49 [tunnel] connect session fermée : 10.50 MiB envoyés, 37.23 MiB reçus, 1.397s
+2026/12/07 16:19:34 [tunnel] connect session fermée : 10.35 MiB envoyés, 32.72 MiB reçus, 1.431s
+2026/12/07 16:19:51 [tunnel] connect session fermée : 9.36 MiB envoyés, 2.93 MiB reçus, 191ms

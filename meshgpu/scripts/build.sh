@@ -6,8 +6,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${1:-$ROOT/.build}"
-LLAMA_TAG=b12600
-LLAMA_COMMIT=29b52d398
+set -a; . "$ROOT/versions.env"; set +a   # LLAMA_TAG, LLAMA_COMMIT, ... (single source of truth)
 mkdir -p "$WORK" "$ROOT/dist"
 cd "$WORK"
 
@@ -24,7 +23,7 @@ ARCH_FLAGS=()
 cmake -S llama.cpp -B llama.cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DGGML_BACKEND_DL=ON -DBUILD_SHARED_LIBS=ON -DGGML_RPC=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
   -DLLAMA_BUILD_TESTS=OFF "${ARCH_FLAGS[@]}" ${LLAMA_EXTRA:-}
-cmake --build llama.cpp/build -j"$(nproc)" --target llama-server llama-cli llama-completion ggml-rpc-server ggml-cpu ggml-rpc
+cmake --build llama.cpp/build -j"$(nproc)" --target llama-server llama-completion ggml-rpc-server ggml-cpu ggml-rpc
 
 cmake -S "$ROOT/backend/ggml-meshllm" -B build-meshllm -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DLLAMA_CPP_DIR="$WORK/llama.cpp" -DGGML_BASE_LIB="$WORK/llama.cpp/build/bin/libggml-base.so"
@@ -35,7 +34,7 @@ cp build-meshllm/libggml-meshllm.so llama.cpp/build/bin/
   && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$ROOT/dist/MeshGPU.exe" .)
 
 if command -v x86_64-w64-mingw32-gcc >/dev/null; then
-  # diagnostic only: the supported Windows DLL is built with MSVC (see .github/workflows/windows.yml)
+  # diagnostic only: the supported Windows DLL is built with MSVC (see .github/workflows/build-backend.yml)
   (echo "LIBRARY ggml-base.dll"; echo EXPORTS
    nm -D --defined-only llama.cpp/build/bin/libggml-base.so | awk '$2=="T"{print "  "$3}') > ggml-base.def
   x86_64-w64-mingw32-dlltool -d ggml-base.def -l libggml-base.dll.a -D ggml-base.dll

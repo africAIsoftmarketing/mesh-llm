@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MeshGPU — GPU virtuel mesh-llm</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo+Black&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -23,10 +21,11 @@
 </header>
 
 <div class="limits" data-testid="known-limits-banner">
-  <b>Limites connues :</b> exécuteur du nœud = ggml-rpc (même commit) déployé par <code>MeshGPU.exe deploy-node</code>
-  via owner-control/apply-config (voie 5.1 b), joint par le tunnel TLS MeshGPU ; l'injection native dans LM Studio
-  n'est pas garantie — voie par défaut : conteneur + plugin OpenAI. Rien de cela n'est prouvé avant vos tests
-  (<code>tests/run-pc.ps1</code>). Voir docs/choix-techniques.md.
+  <b>Limites connues :</b> l'exécuteur du nœud est ggml-rpc (même commit llama.cpp), poussé comme plugin mesh-llm
+  par owner-control/apply-config (voie 5.1 b) et joint par le tunnel TLS 1.3 MeshGPU — pas encore par les canaux QUIC
+  du maillage. Le nœud doit être joignable en IP (réseau privé ou VPN). L'injection native dans LM Studio n'est pas
+  garantie : voie par défaut = conteneur + plugin OpenAI. Rien de cela n'est prouvé avant vos tests
+  (<code>tests/run-pc.ps1</code>, <code>tests/run-node.sh</code>). Voir docs/choix-techniques.md.
 </div>
 <nav class="tabs" data-testid="main-tabs">
   <button class="tab active" data-tab="prereq" data-testid="tab-prereq">1 · Prérequis</button>
@@ -71,7 +70,7 @@
       <label><span>Empreinte du certificat du nœud</span><input id="f-pin" class="mono" data-testid="node-pin-input"></label>
       <label><span>Secret partagé</span><input id="f-token" type="password" data-testid="node-token-input"></label>
     </div>
-    <label class="wide"><span>Jeton d'invitation du maillage privé mesh-llm (facultatif)</span><input id="f-join" type="password" data-testid="mesh-join-input"></label>
+    <label class="wide"><span>Jeton d'invitation du maillage privé mesh-llm (facultatif : découverte et RTT des pairs)</span><input id="f-join" type="password" data-testid="mesh-join-input"></label>
     <details class="wide"><summary>Avancé</summary>
       <label><span>Image Docker</span><input id="f-image" class="mono" data-testid="image-input"></label>
       <label><span>Arguments supplémentaires llama-server</span><input id="f-extra" class="mono" data-testid="extra-args-input"></label>
@@ -101,7 +100,11 @@
     <div class="stat"><span>Latence dernier test</span><b id="s-lat" data-testid="test-latency">—</b></div>
     <div class="stat"><span>Plafond théorique (1 RTT/token)</span><b id="s-ceil" data-testid="throughput-ceiling">—</b></div>
     <div class="stat"><span>Exécution MeshLLM0</span><b id="s-mode" data-testid="mesh-exec-mode">—</b></div>
+    <div class="stat"><span>Poids proposés au nœud</span><b id="s-wt" data-testid="weights-offered">—</b></div>
+    <div class="stat"><span>Activations ↑ / ↓</span><b id="s-act" data-testid="activation-bytes">—</b></div>
+    <div class="stat"><span>Connexion au nœud (poignée de main)</span><b id="s-hs" data-testid="handshake-ms">—</b></div>
   </div>
+  <div class="diag" id="s-fatal" data-testid="mesh-fatal"></div>
   <div class="mono small" id="s-buffers" data-testid="device-buffers"></div>
   <div class="row test">
     <input id="t-prompt" data-testid="test-prompt-input" placeholder="Présente-toi en deux phrases.">
@@ -117,6 +120,24 @@
   <p class="hint">Lecture de la console mesh-llm (<code>/api/status</code>) : pairs, GPU, RTT. Le conteneur rejoint votre maillage privé comme client si un jeton d'invitation est fourni.</p>
   <div id="mesh-summary" class="stats" data-testid="mesh-summary"></div>
   <pre class="out tall" id="mesh-raw" data-testid="mesh-raw"></pre>
+  <h3>Déployer l'exécuteur MeshGPU sur un de vos nœuds (owner-control)</h3>
+  <p class="hint">Pousse le plugin <code>meshgpu-executor</code> dans la configuration du nœud (apply-config, commande
+    approuvée explicitement). Le nœud télécharge une fois le paquet (binaires seulement, SHA-256 vérifié), puis lance
+    ggml-rpc-server sur 127.0.0.1 derrière le tunnel TLS. Nécessite votre console mesh-llm <b>propriétaire</b> sur ce PC
+    et son jeton : <code id="dep-owner" data-testid="deploy-owner-token-file"></code>. L'empreinte et un secret neuf sont
+    enregistrés automatiquement.</p>
+  <div class="grid2">
+    <label><span>Identifiant owner-control du nœud</span><input id="dep-endpoint" data-testid="deploy-endpoint-input"></label>
+    <label><span>Adresse du tunnel du nœud (hôte:port)</span><input id="dep-addr" data-testid="deploy-node-addr-input" placeholder="10.0.0.5:7443"></label>
+    <label class="wide"><span>URL du paquet nœud</span><input id="dep-url" class="mono" data-testid="deploy-bundle-url-input"></label>
+    <label class="wide"><span>SHA-256 du paquet</span><input id="dep-sha" class="mono" data-testid="deploy-sha-input"></label>
+    <label><span>Console mesh-llm propriétaire</span><input id="dep-console" class="mono" value="http://127.0.0.1:3131" data-testid="deploy-console-input"></label>
+  </div>
+  <div class="actions">
+    <button id="btn-deploy-dry" class="ghost" data-testid="deploy-dry-run-button">Aperçu (sans appliquer)</button>
+    <button id="btn-deploy" class="go" data-testid="deploy-button">Déployer l'exécuteur</button>
+  </div>
+  <pre class="out" id="dep-out" data-testid="deploy-output"></pre>
 </section>
 
 <section class="panel" id="tab-lmstudio">

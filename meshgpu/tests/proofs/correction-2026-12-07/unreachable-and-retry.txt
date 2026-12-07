@@ -1,0 +1,6 @@
+# Nœud absent au démarrage, -dev MeshLLM0
+[meshllm] FATAL: node executor 127.0.0.1:50053 unreachable via rpc-tunnel after 5 attempts (tunnel down, wrong pin/secret, or node offline); no local fallback
+[meshllm] FATAL (get_memory): MeshLLM0 cannot reach its node (127.0.0.1:50053): announcing 0 MiB, refusing buffers and compute, no local fallback. MeshLLM0 ne joint pas son noeud : 0 Mio annonce, aucun repli local. Verifiez le tunnel MeshGPU et l'executeur du noeud.
+# Tunnel démarré 3 s après le moteur
+0.00.014.419 E [meshllm] node executor 127.0.0.1:50053 not answering yet via rpc-tunnel, retrying for 20 sRPC hello exchange with the server failed
+[meshllm] remote mode: connected to stage worker 127.0.0.1:50053 (127.0.0.1:50053) via rpc-tunnel in 3009.2 ms (attempt 7, handshake 3.2 ms)

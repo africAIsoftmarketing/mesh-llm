@@ -1,0 +1,19 @@
+# Essai distant : llama-completion b12600 + MeshLLM0 (remote) -> tunnel MeshGPU -> ggml-rpc-server (CPU à la place du GPU du nœud)
+[meshllm] registry MeshLLM loaded: device MeshLLM0, mode remote, api v3
+[meshllm] loaded /home/claude/build/llama.cpp/build/bin/libggml-rpc.so
+[meshllm] remote mode: connected to stage worker 127.0.0.1:50053 (127.0.0.1:50053) via rpc-tunnel in 2.7 ms (attempt 1, handshake 2.7 ms)
+[meshllm] backend MeshLLM0 initialised (remote via RPC0[127.0.0.1:50053])
+[meshllm] backend freed: 0 graph computes, 0.0 ms total, in 0.00 MiB, out 0.00 MiB
+[meshllm] counters (end): weights offered 0.00 MiB, activations up 0.0 KiB, down 0.0 KiB, 0 set / 0 get calls
+[meshllm] remote buffer 24.64 MiB allocated on stage worker (total 24.64 MiB)
+[meshllm] backend MeshLLM0 initialised (remote via RPC0[127.0.0.1:50053])
+[meshllm] remote buffer 8.00 MiB allocated on stage worker (total 32.64 MiB)
+[meshllm] remote buffer 66.52 MiB allocated on stage worker (total 99.16 MiB)
+[meshllm] graph_compute #1: 255 nodes, layers 0..7, input MeshLLM0#embd#0 [256 x 2] 2.0 KiB, output result_output 125.0 KiB, 0.25 ms (remote stage)
+[meshllm] counters (running): weights offered 24.64 MiB, activations up 3.0 KiB, down 0.0 KiB, 80 set / 0 get calls
+[meshllm] graph_compute #2: 255 nodes, layers 0..7, input MeshLLM0#embd#0 [256 x 1] 1.0 KiB, output result_output 125.0 KiB, 0.27 ms (remote stage)
+[meshllm] counters (running): weights offered 24.64 MiB, activations up 4.6 KiB, down 125.0 KiB, 86 set / 1 get calls
+[meshllm] graph_compute #3: 255 nodes, layers 0..7, input MeshLLM0#embd#0 [256 x 1] 1.0 KiB, output result_output 125.0 KiB, 0.02 ms (remote stage)
+[meshllm] counters (running): weights offered 24.64 MiB, activations up 6.1 KiB, down 250.0 KiB, 92 set / 2 get calls
+[meshllm] backend freed: 24 graph computes, 1.6 ms total, in 0.02 MiB, out 2.93 MiB
+[meshllm] counters (end): weights offered 24.64 MiB, activations up 38.1 KiB, down 3000.0 KiB, 218 set / 24 get calls

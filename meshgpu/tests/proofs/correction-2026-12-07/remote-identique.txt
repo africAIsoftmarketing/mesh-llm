@@ -1,0 +1,1 @@
+ref.out == b1.out (sortie identique à la référence CPU)

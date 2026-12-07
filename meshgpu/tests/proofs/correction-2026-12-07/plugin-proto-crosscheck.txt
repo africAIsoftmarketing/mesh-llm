@@ -1,0 +1,2 @@
+OK : les réponses Go sont décodées par le plugin.proto officiel de mesh-llm v0.80.0
+  initialize_response: meshgpu-executor 3 0.2.0 {"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"meshgpu-executor","version":"0.2.0"}}
