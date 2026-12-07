@@ -1,0 +1,31 @@
+{
+  "summary": "Frontend-only test of the MeshGPU local UI (http://127.0.0.1:7860) with a local Playwright Chromium (/app/tests/meshgpu_ui_iter2.py). 25 of 25 checks passed. 1) known-limits-banner is visible above the tabs, has a red left border (rgb 229,83,75) and mentions deploy-node, owner-control and plugin OpenAI. 2) The first option of the mode select is 'e-GPU — couches calculées sur le nœud (tunnel chiffré)' and the saved value is remote. Choosing DIAGNOSTIC LOCAL shows local-diagnostic-warning with a red background (rgb 229,83,75) and hides remote-box. Choosing e-GPU again hides the warning and shows remote-box. 3) throughput-ceiling shows '—' because there is no peer RTT. 4) lmstudio-oneclick-button shows the toast 'Configuration LM Studio copiée', and the clipboard holds the Base URL, API key and Modèle lines. 5) All 6 tabs switch, with 0 console or page errors before quit. 6) quit-button replaces the page with 'MeshGPU est fermé.' and the server then refuses connections. After quit, the setInterval timers keep running and throw JS errors (minor). The server was restarted afterwards with the same token.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Quit flow (app.js btn-quit)", "issue": "After quit, document.body is replaced but the setInterval timers (refreshState 3s, refreshMesh 10s, refreshLogs 4s) are not cleared. They throw 'Cannot read properties of null (reading dataset)' from document.querySelector('.tab.active') and 'Cannot set properties of null (setting textContent)' from pill()/$(), and they keep sending requests to the stopped server (ERR_CONNECTION_REFUSED).", "selector": "[data-testid=quit-button]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Known-limits banner", "issues": ["The banner has margin 0 24px 12px but the header and tabs use 40px padding, so its left edge does not line up with the header or tabs on desktop. There is no top margin, so it sits right against the header border.", "The banner text is 12px. It is readable, but quite small for an important warning."]},
+      {"screen": "Mobile 390px tabs", "issues": ["Tab labels wrap over 2–3 lines (for example '2 · Modèle & répartition'). This works, but it looks crowded. A horizontal scroll with white-space:nowrap would look cleaner."]},
+      {"screen": "LM Studio one-click", "issues": ["When no model is set, the copied text ends with 'Modèle : ' (empty). A placeholder or hint would help, for example 'voir /v1/models'."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/meshgpu_ui_iter2.py"],
+  "action_items": [
+    "Optional: in the btn-quit handler, store the interval ids and clear them (or set a 'closed' flag) before replacing document.body, so no JS errors or requests happen after quit",
+    "Optional: line up the .limits banner with the 40px page gutter and add a small top margin"
+  ],
+  "critical_code_review_comments": [
+    "app.js: setInterval handles are not kept, so polling cannot be stopped after quit",
+    "app.js: the one-click handler declares a local 'cfg' that shadows the global cfg. It works, but it is confusing.",
+    "local-diagnostic-warning is only toggled on 'input' events, so a mode changed by a script (for example after the saved config is reloaded) relies on fillConfig calling updatePreview. It does today."
+  ],
+  "updated_files": ["/app/tests/meshgpu_ui_iter2.py"],
+  "success_rate": {"backend": "N/A (not requested)", "frontend": "100% (25/25)"},
+  "seed_data_creation": "None. The config was not saved; the mode was only changed in the UI and switched back to remote.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: /opt/plugins-venv/bin/python /app/tests/meshgpu_ui_iter2.py. Use local 127.0.0.1:7860, not the preview URL. The script clicks quit at the end, which kills the server. Restart it with: MESHGPU_UI_TOKEN=testtoken1234567890 nohup /tmp/meshgpu ui --no-browser --port 7860 > /tmp/ui.log 2>&1 &. It was restarted after this run."
+}

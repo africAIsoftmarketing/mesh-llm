@@ -201,14 +201,17 @@ $("btn-native-off").onclick = (e) => busy(e.target, async () => { await api("/ap
 $("btn-install").onclick = (e) => busy(e.target, async () => { const r = await api("/api/install", {}); toast("Installé : " + r.path); });
 $("btn-quit").onclick = (e) => busy(e.target, async () => {
   await api("/api/quit", {});
+  timers.forEach(clearInterval);
   document.body.innerHTML = '<main><h2>MeshGPU est fermé.</h2><p class="hint">Le moteur et ses processus ont été arrêtés. Vous pouvez fermer cet onglet.</p></main>';
 });
 
 refreshState();
 refreshMesh(true);
-setInterval(refreshState, 3000);
-setInterval(() => refreshMesh(true), 10000);
-setInterval(() => { if (document.querySelector(".tab.active").dataset.tab === "engine") refreshLogs(); }, 4000);
+const timers = [
+  setInterval(refreshState, 3000),
+  setInterval(() => refreshMesh(true), 10000),
+  setInterval(() => { if (document.querySelector(".tab.active").dataset.tab === "engine") refreshLogs(); }, 4000),
+];
 
 $("btn-lm-oneclick").addEventListener("click", async () => {
   const cfg = `Base URL : ${$("lm-url").textContent}\nAPI key : meshgpu\nModèle : ${$("f-model") ? $("f-model").value.split(/[\\/]/).pop() : ""}`;

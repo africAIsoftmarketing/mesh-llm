@@ -143,3 +143,12 @@ Le surcoût par token vient des allers-retours (≈ 2,2 Kio d'activation par tok
 2. Sur votre PC : `MeshGPU.exe`, prérequis, `CUDA0,MeshLLM0` avec un modèle plus gros que la carte.
 3. Valider la piste B avec le runtime LM Studio v2.80.1 (zip du dossier runtime pour le workflow, ou `diag-lmstudio` local).
 4. Phase B native mesh-llm : options O1/O2/O3 de l'étude.
+
+## Itération « e-GPU » (décembre 2026)
+Vérifié dans cet environnement (Linux arm64, sans GPU, sans Docker, sans Windows) :
+- `MESHLLM_MODE` absent ⇒ mode distant ; nœud injoignable ⇒ `FATAL … no local fallback`, code de sortie 1.
+- `MESHLLM_MODE=local` ⇒ bandeau rouge « MODE DIAGNOSTIC LOCAL » dans le journal.
+- Transport `rpc-tunnel` : génération via un exécuteur ggml-rpc (CPU ici) ; journal nœud `[meshgpu-node] graph_compute #N on CPU`.
+- `MESHLLM_TRANSPORT=skippy` échoue explicitement.
+- Tests Go (dont fusion `apply-config` et amorçage du nœud) : OK. UI : 25/25 contrôles (iteration_2).
+Non vérifié : workflows GitHub Actions (jamais exécutés), DLL MSVC, image Docker CUDA, `deploy-node` sur un vrai nœud, tests §8.
