@@ -18,8 +18,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # only the artifacts the Release needs (by name): an extra artifact such as a buildx
+      # build record must never be able to break publishing
       - uses: actions/download-artifact@v4
-        with: { path: art }
+        with: { name: meshgpu-windows-app, path: art/meshgpu-windows-app }
+      - uses: actions/download-artifact@v4
+        with: { name: backend-windows, path: art/backend-windows }
+      - uses: actions/download-artifact@v4
+        with: { name: backend-linux, path: art/backend-linux }
       - name: Assemble
         id: a
         run: |
