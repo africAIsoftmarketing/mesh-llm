@@ -55,14 +55,14 @@ jobs:
           docker run --rm -e MESHGPU_MODE=local -e MESHLLM_VRAM_GB=4 $IMG list-devices | tee devices.txt
           grep -q "MeshLLM0" devices.txt
           mkdir -p models && curl -fsSL -o models/m.gguf https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf
-          docker run -d --name t -p 8080:8080 -p 11434:11434 -v $PWD/models:/models:ro \
+          docker run -d --name meshgpu-smoke -p 8080:8080 -p 11434:11434 -v $PWD/models:/models:ro \
             -e MODEL=/models/m.gguf -e MESHGPU_MODE=local -e DEVICES=MeshLLM0 -e NGL=4 -e MESHLLM_VRAM_GB=4 $IMG serve
           for i in $(seq 1 60); do curl -sf localhost:8080/health && break; sleep 2; done
           curl -sf localhost:8080/v1/chat/completions -H 'Content-Type: application/json' \
             -d '{"messages":[{"role":"user","content":"Capital of France?"}],"max_tokens":16,"temperature":0}' | tee chat.json
           curl -sf localhost:11434/api/tags
-          docker logs t 2>&1 | grep "\[meshllm\]" | head -20
-          docker stop t
+          docker logs meshgpu-smoke 2>&1 | grep "\[meshllm\]" | head -20
+          docker stop meshgpu-smoke
           echo "--- remote mode with an unreachable node must exit non-zero (no silent local fallback)"
           if docker run --rm -v $PWD/models:/models:ro -e MODEL=/models/m.gguf -e DEVICES=MeshLLM0 -e NGL=99 \
                -e MESHGPU_MODE=remote -e NODE_ADDR=127.0.0.1:9 -e MESHGPU_TUNNEL_PIN=$(printf '0%.0s' $(seq 64)) \
